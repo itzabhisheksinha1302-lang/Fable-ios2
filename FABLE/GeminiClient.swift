@@ -1,41 +1,78 @@
 import Foundation
 
-struct GeminiClient {
+/// FABLE talks only to its own hosted inference service.
+/// The endpoint is supplied by the app build configuration; no third-party
+/// model-provider key is embedded in the iOS application.
+struct FableAIClient {
     enum ClientError: LocalizedError {
-        case missingKey, badResponse, api(String)
+        case notConfigured
+        case offline
+        case badResponse
+        case server(String)
+
         var errorDescription: String? {
             switch self {
-            case .missingKey: return "Add your Gemini API key in Settings."
-            case .badResponse: return "Gemini returned an unexpected response."
-            case .api(let message): return message
+            case .notConfigured:
+                return "FABLE AI service is not connected yet. The app and saved chats remain available offline."
+            case .offline:
+                return "You're offline. Your message is saved and can be sent when you're connected."
+            case .badResponse:
+                return "FABLE AI returned an unexpected response."
+            case .server(let message):
+                return message
             }
         }
     }
-    func reply(to prompt: String, apiKey: String) async throws -> String {
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { throw ClientError.missingKey }
-        let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=\(key)")!
-        var request = URLRequest(url: url)
+
+    private var endpoint: URL? {
+        guard let raw = Bundle.main.object(forInfoDictionaryKey: "FABLE_AI_ENDPOINT") as? String,
+              !raw.isEmpty, let url = URL(string: raw), url.scheme == "https" else { return nil }
+        return url
+    }
+
+    func reply(to prompt: String, conversation: [FablePromptMessage]) async throws -> String {
+        guard let endpoint else { throw ClientError.notConfigured }
+        guard NetworkStatus.shared.isOnline else { throw ClientError.offline }
+
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
+        request.timeoutInterval = 120
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 60
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "contents": [["role": "user", "parts": [["text": prompt]]]],
-            "generationConfig": ["maxOutputTokens": 2048]
-        ])
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONEncoder().encode(FableInferenceRequest(
+            message: prompt,
+            history: conversation
+        ))
+
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ClientError.badResponse }
         guard (200..<300).contains(http.statusCode) else {
-            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            let error = json?["error"] as? [String: Any]
-            throw ClientError.api(error?["message"] as? String ?? "Gemini request failed (HTTP \(http.statusCode)). Check API access and quota.")
+            let payload = try? JSONDecoder().decode(FableErrorResponse.self, from: data)
+            throw ClientError.server(payload?.error ?? "FABLE AI service error (HTTP \(http.statusCode)).")
         }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let candidates = json["candidates"] as? [[String: Any]],
-              let content = candidates.first?["content"] as? [String: Any],
-              let parts = content["parts"] as? [[String: Any]] else { throw ClientError.badResponse }
-        let answer = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
-        guard !answer.isEmpty else { throw ClientError.badResponse }
-        return answer
+        guard let result = try? JSONDecoder().decode(FableInferenceResponse.self, from: data),
+              !result.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ClientError.badResponse
+        }
+        return result.reply
     }
 }
+
+struct FablePromptMessage: Codable {
+    let role: String
+    let content: String
+}
+
+private struct FableInferenceRequest: Codable {
+    let message: String
+    let history: [FablePromptMessage]
+}
+
+private struct FableInferenceResponse: Codable {
+    let reply: String
+}
+
+private struct FableErrorResponse: Codable {
+    let error: String?
+}
+
