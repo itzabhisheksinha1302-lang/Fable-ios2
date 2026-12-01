@@ -28,7 +28,6 @@ struct ContentView: View {
     @State private var selectedTab: FableTab = .home
     @State private var messages = [ChatMessage(text: "Hello. I'm FABLE. What would you like to work on?", isUser: false)]
     @State private var draft = ""
-    @State private var apiKey = KeychainStore.read()
     @State private var showingSidebar = false
     @State private var showingAttachments = false
     @State private var showingChatMenu = false
@@ -40,7 +39,7 @@ struct ContentView: View {
     @State private var showFileImporter = false
     @State private var showImagePicker = false
     @State private var imagePickerSource: UIImagePickerController.SourceType = .photoLibrary
-    private let client = GeminiClient()
+    private let client = FableAIClient()
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -602,10 +601,8 @@ struct ContentView: View {
     private var settingsScreen: some View {
         Form {
             Section(header: Text("AI PROVIDER")) {
-                SecureField("Gemini API key", text: $apiKey)
-                    .autocapitalization(.none)
-                    .disableAutocorrection(true)
-                Button("Save API key") { KeychainStore.save(apiKey) }
+                Text("FABLE AI service")
+                Text("AI replies connect to FABLE’s hosted model when the service is configured.").font(.footnote).foregroundColor(.secondary)
             }
             Section(header: Text("ABOUT FABLE")) {
                 HStack { Text("Interface"); Spacer(); Text("Liquid Glass").foregroundColor(.secondary) }
@@ -613,7 +610,7 @@ struct ContentView: View {
                 HStack { Text("Typography"); Spacer(); Text("SF Pro").foregroundColor(.secondary) }
             }
             Section {
-                Text("Your API key is stored in the iOS Keychain on this device. API access and quotas are managed by Google.")
+                Text("FABLE keeps your interface available offline. AI replies require an internet connection.")
                     .font(.footnote).foregroundColor(.secondary)
             }
         }
@@ -653,7 +650,7 @@ struct ContentView: View {
         activityStarted = Date()
         Task {
             do {
-                let answer = try await client.reply(to: prompt, apiKey: apiKey)
+                let answer = try await client.reply(to: prompt, conversation: [])
                 await MainActor.run { messages.append(ChatMessage(text: answer, isUser: false)) }
             } catch {
                 await MainActor.run { errorText = error.localizedDescription }
