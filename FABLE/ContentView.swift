@@ -211,7 +211,7 @@ struct ContentView: View {
                 HStack {
                     Text("QUICK ACCESS").font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundColor(.secondary)
                     Spacer()
-                    Text("Your tools").font(.system(size: 11)).foregroundColor(.tertiary)
+                    Text("Your tools").font(.system(size: 11)).foregroundColor(Color.secondary.opacity(0.55))
                 }
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -227,7 +227,7 @@ struct ContentView: View {
                     Image(systemName: "paperplane").foregroundColor(.secondary)
                     Text("0 emails sent").font(.system(size: 12, weight: .medium))
                     Spacer()
-                    Text("Ready when you are").font(.system(size: 11)).foregroundColor(.tertiary)
+                    Text("Ready when you are").font(.system(size: 11)).foregroundColor(Color.secondary.opacity(0.55))
                 }
                 .padding(14)
                 .fableGlass(radius: 18)
@@ -247,7 +247,7 @@ struct ContentView: View {
                     .frame(width: 37, height: 37)
                     .background(tint.opacity(0.10), in: Circle())
                 Text(title).font(.system(size: 14, weight: .medium)).foregroundColor(.primary)
-                HStack { Spacer(); Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .medium)).foregroundColor(.tertiary) }
+                HStack { Spacer(); Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .medium)).foregroundColor(Color.secondary.opacity(0.55)) }
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
@@ -263,7 +263,7 @@ struct ContentView: View {
                     HStack(spacing: 9) {
                         ActivityGlyph()
                         Text("Articulating").font(.system(size: 13, weight: .medium))
-                        Text("·").foregroundColor(.tertiary)
+                        Text("·").foregroundColor(Color.secondary.opacity(0.55))
                         Text("Tap to view activity").font(.system(size: 11)).foregroundColor(.secondary)
                         Spacer()
                         Image(systemName: "chevron.up").font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary)
@@ -394,7 +394,7 @@ struct ContentView: View {
             attachmentRow("Think Harder", subtitle: "Use deeper reasoning", symbol: "brain.head.profile", tint: .indigo) { draft = "Think carefully and give me a thorough answer: " + draft; closeOverlays() }
             Text("Some tools require additional permissions or setup.")
                 .font(.system(size: 10))
-                .foregroundColor(.tertiary)
+                .foregroundColor(Color.secondary.opacity(0.55))
                 .padding(.horizontal, 16)
                 .padding(.top, 5)
                 .padding(.bottom, 13)
@@ -415,7 +415,7 @@ struct ContentView: View {
                     Text(subtitle).font(.system(size: 11)).foregroundColor(.secondary)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(.tertiary)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(Color.secondary.opacity(0.55))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
@@ -550,7 +550,7 @@ struct ContentView: View {
             HStack {
                 Text("FABLE").font(.system(size: 10, weight: .semibold)).tracking(1.2)
                 Spacer()
-                Text("iOS").font(.system(size: 10)).foregroundColor(.tertiary)
+                Text("iOS").font(.system(size: 10)).foregroundColor(Color.secondary.opacity(0.55))
             }
             .foregroundColor(.secondary)
             .padding(18)
@@ -575,7 +575,7 @@ struct ContentView: View {
                         Image(systemName: "folder").foregroundColor(.secondary)
                         Text("Recent work").font(.system(size: 15, weight: .semibold))
                         Spacer()
-                        Text("0 items").font(.system(size: 11)).foregroundColor(.tertiary)
+                        Text("0 items").font(.system(size: 11)).foregroundColor(Color.secondary.opacity(0.55))
                     }
                     Text("Your work will appear here when you create or save something with FABLE.")
                         .font(.system(size: 13)).foregroundColor(.secondary).lineSpacing(3)
@@ -592,7 +592,7 @@ struct ContentView: View {
                     quickCard("Images", symbol: "photo", tint: .purple) { startWork("Help me plan an image.") }
                 }
                 Text("Creation and file export capabilities will be added in upcoming builds.")
-                    .font(.system(size: 11)).foregroundColor(.tertiary)
+                    .font(.system(size: 11)).foregroundColor(Color.secondary.opacity(0.55))
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 28)
