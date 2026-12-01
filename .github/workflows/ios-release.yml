@@ -8,13 +8,9 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: fable-ios-release
-  cancel-in-progress: false
-
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
