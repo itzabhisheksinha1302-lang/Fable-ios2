@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// FABLE talks only to its own hosted inference service.
 /// The endpoint is supplied by the app build configuration; no third-party
@@ -76,3 +77,17 @@ private struct FableErrorResponse: Codable {
     let error: String?
 }
 
+
+
+final class NetworkStatus: ObservableObject {
+    static let shared = NetworkStatus()
+    @Published private(set) var isOnline = false
+    private let monitor = NWPathMonitor()
+    private let queue = DispatchQueue(label: "fable.network.monitor")
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            DispatchQueue.main.async { self?.isOnline = path.status == .satisfied }
+        }
+        monitor.start(queue: queue)
+    }
+}
