@@ -1,0 +1,25 @@
+name: FABLE
+options:
+  bundleIdPrefix: com.fableai
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    PRODUCT_BUNDLE_IDENTIFIER: com.fableai.app
+    INFOPLIST_KEY_CFBundleDisplayName: FABLE
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  FABLE:
+    type: application
+    platform: iOS
+    sources:
+      - path: FABLE
+    settings:
+      base:
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
