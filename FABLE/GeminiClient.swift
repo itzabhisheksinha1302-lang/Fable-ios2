@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import Network
 
 /// FABLE talks only to its own hosted inference service.
