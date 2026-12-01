@@ -18,15 +18,38 @@ private enum FableTab: String, CaseIterable {
     }
 }
 
-struct ChatMessage: Identifiable {
-    let id = UUID()
+struct ChatMessage: Identifiable, Codable {
+    let id: UUID
     let text: String
     let isUser: Bool
+
+    init(id: UUID = UUID(), text: String, isUser: Bool) {
+        self.id = id
+        self.text = text
+        self.isUser = isUser
+    }
+}
+
+private enum ChatStore {
+    private static let storageKey = "fable.chat.messages.v1"
+
+    static func load() -> [ChatMessage] {
+        guard let data = UserDefaults.standard.data(forKey: storageKey),
+              let saved = try? JSONDecoder().decode([ChatMessage].self, from: data) else {
+            return [ChatMessage(text: "Hello. I'm FABLE. What would you like to work on?", isUser: false)]
+        }
+        return saved
+    }
+
+    static func save(_ messages: [ChatMessage]) {
+        guard let data = try? JSONEncoder().encode(messages) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
 }
 
 struct ContentView: View {
     @State private var selectedTab: FableTab = .home
-    @State private var messages = [ChatMessage(text: "Hello. I'm FABLE. What would you like to work on?", isUser: false)]
+    @State private var messages = ChatStore.load()
     @State private var draft = ""
     @State private var showingSidebar = false
     @State private var showingAttachments = false
@@ -129,6 +152,7 @@ struct ContentView: View {
         .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingAttachments)
         .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingActivity)
         .animation(.spring(response: 0.30, dampingFraction: 0.82), value: showingChatMenu)
+        .onChange(of: messages.count) { _ in ChatStore.save(messages) }
     }
 
     private var topBar: some View {
@@ -650,7 +674,10 @@ struct ContentView: View {
         activityStarted = Date()
         Task {
             do {
-                let answer = try await client.reply(to: prompt, conversation: [])
+                let history = messages.dropLast().map {
+                    FablePromptMessage(role: $0.isUser ? "user" : "assistant", content: $0.text)
+                }
+                let answer = try await client.reply(to: prompt, conversation: Array(history.suffix(20)))
                 await MainActor.run { messages.append(ChatMessage(text: answer, isUser: false)) }
             } catch {
                 await MainActor.run { errorText = error.localizedDescription }
