@@ -111,7 +111,22 @@ struct ContentView: View {
                 .zIndex(8)
             }
         }
-        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in\n            switch result {\n            case .success(let urls):\n                let names = urls.map { $0.lastPathComponent }.joined(separator: ", ")\n                messages.append(ChatMessage(text: "Files selected: " + names, isUser: true))\n            case .failure(let error):\n                errorText = error.localizedDescription\n            }\n        }\n        .sheet(isPresented: $showImagePicker) {\n            ImagePicker(sourceType: imagePickerSource) { image in\n                messages.append(ChatMessage(text: "Image selected (\\(Int(image.size.width)) × \\(Int(image.size.height))). Image understanding will be connected in a later build.", isUser: true))\n            }\n        }\n        .preferredColorScheme(nil)\n        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingSidebar)
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                let names = urls.map { $0.lastPathComponent }.joined(separator: ", ")
+                messages.append(ChatMessage(text: "Files selected: " + names, isUser: true))
+            case .failure(let error):
+                errorText = error.localizedDescription
+            }
+        }
+        .sheet(isPresented: $showImagePicker) {
+            ImagePicker(sourceType: imagePickerSource) { image in
+                messages.append(ChatMessage(text: "Image selected (\(Int(image.size.width)) × \(Int(image.size.height))). Image understanding will be connected in a later build.", isUser: true))
+            }
+        }
+        .preferredColorScheme(nil)
+        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingSidebar)
         .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingAttachments)
         .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingActivity)
         .animation(.spring(response: 0.30, dampingFraction: 0.82), value: showingChatMenu)
@@ -372,7 +387,12 @@ struct ContentView: View {
             .padding(.top, 14)
             .padding(.bottom, 6)
 
-            attachmentRow("Camera", subtitle: "Capture a new image", symbol: "camera", tint: .orange) { imagePickerSource = .camera; showImagePicker = UIImagePickerController.isSourceTypeAvailable(.camera); if !UIImagePickerController.isSourceTypeAvailable(.camera) { errorText = "Camera is not available on this device." }; closeOverlays() }\n            attachmentRow("Photos", subtitle: "Choose from your library", symbol: "photo", tint: .pink) { imagePickerSource = .photoLibrary; showImagePicker = true; closeOverlays() }\n            attachmentRow("Files", subtitle: "Attach a document or PDF", symbol: "doc", tint: .blue) { showFileImporter = true; closeOverlays() }\n            attachmentRow("Plugins", subtitle: "Connect tools and services", symbol: "puzzlepiece.extension", tint: .purple) { messages.append(ChatMessage(text: "Plugin connections are not configured in this build yet.", isUser: false)); closeOverlays() }\n            attachmentRow("Think Harder", subtitle: "Use deeper reasoning", symbol: "brain.head.profile", tint: .indigo) { draft = "Think carefully and give me a thorough answer: " + draft; closeOverlays() }\n            Text("Some tools require additional permissions or setup.")
+            attachmentRow("Camera", subtitle: "Capture a new image", symbol: "camera", tint: .orange) { imagePickerSource = .camera; showImagePicker = UIImagePickerController.isSourceTypeAvailable(.camera); if !UIImagePickerController.isSourceTypeAvailable(.camera) { errorText = "Camera is not available on this device." }; closeOverlays() }
+            attachmentRow("Photos", subtitle: "Choose from your library", symbol: "photo", tint: .pink) { imagePickerSource = .photoLibrary; showImagePicker = true; closeOverlays() }
+            attachmentRow("Files", subtitle: "Attach a document or PDF", symbol: "doc", tint: .blue) { showFileImporter = true; closeOverlays() }
+            attachmentRow("Plugins", subtitle: "Connect tools and services", symbol: "puzzlepiece.extension", tint: .purple) { messages.append(ChatMessage(text: "Plugin connections are not configured in this build yet.", isUser: false)); closeOverlays() }
+            attachmentRow("Think Harder", subtitle: "Use deeper reasoning", symbol: "brain.head.profile", tint: .indigo) { draft = "Think carefully and give me a thorough answer: " + draft; closeOverlays() }
+            Text("Some tools require additional permissions or setup.")
                 .font(.system(size: 10))
                 .foregroundColor(.tertiary)
                 .padding(.horizontal, 16)
@@ -382,7 +402,8 @@ struct ContentView: View {
         .fableGlass(radius: 27)
     }
 
-    private func attachmentRow(_ title: String, subtitle: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {\n        Button(action: action) {
+    private func attachmentRow(_ title: String, subtitle: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: symbol)
                     .font(.system(size: 17, weight: .medium))
