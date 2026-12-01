@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 private enum FableTab: String, CaseIterable {
     case home = "Home"
@@ -35,6 +37,9 @@ struct ContentView: View {
     @State private var errorText: String?
     @State private var chatTitle = "FABLE"
     @State private var activityStarted = Date()
+    @State private var showFileImporter = false
+    @State private var showImagePicker = false
+    @State private var imagePickerSource: UIImagePickerController.SourceType = .photoLibrary
     private let client = GeminiClient()
 
     var body: some View {
@@ -106,8 +111,7 @@ struct ContentView: View {
                 .zIndex(8)
             }
         }
-        .preferredColorScheme(nil)
-        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingSidebar)
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in\n            switch result {\n            case .success(let urls):\n                let names = urls.map { $0.lastPathComponent }.joined(separator: ", ")\n                messages.append(ChatMessage(text: "Files selected: " + names, isUser: true))\n            case .failure(let error):\n                errorText = error.localizedDescription\n            }\n        }\n        .sheet(isPresented: $showImagePicker) {\n            ImagePicker(sourceType: imagePickerSource) { image in\n                messages.append(ChatMessage(text: "Image selected (\\(Int(image.size.width)) × \\(Int(image.size.height))). Image understanding will be connected in a later build.", isUser: true))\n            }\n        }\n        .preferredColorScheme(nil)\n        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingSidebar)
         .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingAttachments)
         .animation(.spring(response: 0.36, dampingFraction: 0.82), value: showingActivity)
         .animation(.spring(response: 0.30, dampingFraction: 0.82), value: showingChatMenu)
@@ -368,12 +372,7 @@ struct ContentView: View {
             .padding(.top, 14)
             .padding(.bottom, 6)
 
-            attachmentRow("Camera", subtitle: "Capture a new image", symbol: "camera", tint: .orange)
-            attachmentRow("Photos", subtitle: "Choose from your library", symbol: "photo", tint: .pink)
-            attachmentRow("Files", subtitle: "Attach a document or PDF", symbol: "doc", tint: .blue)
-            attachmentRow("Plugins", subtitle: "Connect tools and services", symbol: "puzzlepiece.extension", tint: .purple)
-            attachmentRow("Think Harder", subtitle: "Use deeper reasoning", symbol: "brain.head.profile", tint: .indigo)
-            Text("Some tools require additional permissions or setup.")
+            attachmentRow("Camera", subtitle: "Capture a new image", symbol: "camera", tint: .orange) { imagePickerSource = .camera; showImagePicker = UIImagePickerController.isSourceTypeAvailable(.camera); if !UIImagePickerController.isSourceTypeAvailable(.camera) { errorText = "Camera is not available on this device." }; closeOverlays() }\n            attachmentRow("Photos", subtitle: "Choose from your library", symbol: "photo", tint: .pink) { imagePickerSource = .photoLibrary; showImagePicker = true; closeOverlays() }\n            attachmentRow("Files", subtitle: "Attach a document or PDF", symbol: "doc", tint: .blue) { showFileImporter = true; closeOverlays() }\n            attachmentRow("Plugins", subtitle: "Connect tools and services", symbol: "puzzlepiece.extension", tint: .purple) { messages.append(ChatMessage(text: "Plugin connections are not configured in this build yet.", isUser: false)); closeOverlays() }\n            attachmentRow("Think Harder", subtitle: "Use deeper reasoning", symbol: "brain.head.profile", tint: .indigo) { draft = "Think carefully and give me a thorough answer: " + draft; closeOverlays() }\n            Text("Some tools require additional permissions or setup.")
                 .font(.system(size: 10))
                 .foregroundColor(.tertiary)
                 .padding(.horizontal, 16)
@@ -383,14 +382,7 @@ struct ContentView: View {
         .fableGlass(radius: 27)
     }
 
-    private func attachmentRow(_ title: String, subtitle: String, symbol: String, tint: Color) -> some View {
-        Button {
-            if title == "Think Harder" {
-                draft = "Think carefully and give me a thorough answer: " + draft
-                selectedTab = .chat
-            }
-            closeOverlays()
-        } label: {
+    private func attachmentRow(_ title: String, subtitle: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {\n        Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: symbol)
                     .font(.system(size: 17, weight: .medium))
@@ -604,7 +596,6 @@ struct ContentView: View {
                     .font(.footnote).foregroundColor(.secondary)
             }
         }
-        .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemBackground))
     }
 
@@ -676,5 +667,36 @@ private struct ActivityGlyph: View {
         }
         .frame(width: 24, height: 20)
         .onAppear { animate = true }
+    }
+}
+
+
+private struct ImagePicker: UIViewControllerRepresentable {
+    let sourceType: UIImagePickerController.SourceType
+    let onImagePicked: (UIImage) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onImagePicked: onImagePicked) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = sourceType
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let onImagePicked: (UIImage) -> Void
+        init(onImagePicked: @escaping (UIImage) -> Void) { self.onImagePicked = onImagePicked }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage { onImagePicked(image) }
+            picker.dismiss(animated: true)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            picker.dismiss(animated: true)
+        }
     }
 }
