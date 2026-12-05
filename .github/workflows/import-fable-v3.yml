@@ -1,0 +1,132 @@
+name: Import FABLE archive and build IPA (final)
+
+on:
+  push:
+    branches:
+      - fable-modular-ios15-import
+    paths:
+      - .github/workflows/import-fable-v3.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fable-import-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    outputs:
+      commit_sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: fable-modular-ios15-import
+          fetch-depth: 0
+
+      - name: Download and validate supplied archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1DlXkCJDeHWz2vyxNPGF7YM6-3lp6MMXK&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
+          unzip -t "$RUNNER_TEMP/Fable-ios2-updated.zip"
+          mkdir -p "$RUNNER_TEMP/fable-extract"
+          unzip -q "$RUNNER_TEMP/Fable-ios2-updated.zip" -d "$RUNNER_TEMP/fable-extract"
+          ROOT="$RUNNER_TEMP/fable-extract"
+          if [ ! -f "$ROOT/project.yml" ]; then
+            ROOT=$(find "$RUNNER_TEMP/fable-extract" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          fi
+          test -n "$ROOT"
+          test -f "$ROOT/project.yml"
+          test -d "$ROOT/FABLE"
+          cp -a "$ROOT"/. .
+
+      - name: Remove replaced legacy files
+        run: |
+          rm -f FABLE/ContentView.swift
+          rm -f FABLE/GeminiClient.swift
+          rm -f FABLE/GlassStyle.swift
+          rm -f FABLE/KeychainStore.swift
+          rm -f FABLE/FABLEApp.swift
+          rm -f .github/workflows/ios-release.yml
+          find . -type d -name __pycache__ -prune -exec rm -rf {} +
+          find . -type f -name '*.pyc' -delete
+          find . -maxdepth 1 -type f -name '*.zip' -delete
+
+      - name: Run backend test suite
+        run: python3 -m unittest discover -s backend -p "test_*.py" -v
+
+      - name: Commit imported source tree
+        id: commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          find . -type d -name __pycache__ -prune -exec rm -rf {} +
+          find . -type f -name '*.pyc' -delete
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Implement modular FABLE iOS 15 architecture, mockup UI, and test suite"
+          git push origin HEAD:fable-modular-ios15-import
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build-ipa:
+    needs: import
+    runs-on: macos-15
+    steps:
+      - name: Checkout imported commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.import.outputs.commit_sha }}
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Verify Swift source syntax
+        run: find FABLE FABLETests -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
+
+      - name: Run iOS simulator tests
+        run: |
+          set -o pipefail
+          SIM_DEST=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/' || true)
+          if [ -n "$SIM_DEST" ]; then
+            xcodebuild test -project FABLE.xcodeproj -scheme FABLE -sdk iphonesimulator -destination "id=$SIM_DEST" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
+          else
+            xcodebuild test -project FABLE.xcodeproj -scheme FABLE -sdk iphonesimulator -destination "platform=iOS Simulator,name=iPhone 16" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
+          fi
+
+      - name: Build unsigned iOS release app
+        run: |
+          set -o pipefail
+          xcodebuild build -project FABLE.xcodeproj -scheme FABLE -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CURRENT_PROJECT_VERSION="${{ github.run_number }}" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
+
+      - name: Package and verify IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/FABLE.app"
+          test -d "$APP"
+          rm -rf Payload FABLE-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/FABLE.app
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Payload/FABLE.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" Payload/FABLE.app/Info.plist
+          file Payload/FABLE.app/FABLE
+          zip -qry FABLE-unsigned.ipa Payload
+          unzip -t FABLE-unsigned.ipa >/dev/null
+          ls -lh FABLE-unsigned.ipa
+
+      - name: Publish IPA release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-fable-build-${{ github.run_number }}
+          name: "FABLE iOS 1.0.0 (Build ${{ github.run_number }})"
+          prerelease: true
+          make_latest: false
+          files: FABLE-unsigned.ipa
+          fail_on_unmatched_files: true
