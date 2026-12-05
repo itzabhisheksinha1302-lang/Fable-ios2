@@ -68,8 +68,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Implement modular FABLE iOS 15 architecture, mockup UI, and test suite"
-          git push origin HEAD:fable-modular-ios15-import
+          if ! git diff --cached --quiet; then
+            git commit -m "Implement modular FABLE iOS 15 architecture, mockup UI, and test suite"
+            git push origin HEAD:fable-modular-ios15-import
+          else
+            echo "Archive already matches the committed source tree; no new commit is needed."
+          fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build-ipa:
