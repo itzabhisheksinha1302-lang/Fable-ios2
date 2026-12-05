@@ -34,7 +34,10 @@ jobs:
           unzip -t "$RUNNER_TEMP/Fable-ios2-updated.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
           unzip -q "$RUNNER_TEMP/Fable-ios2-updated.zip" -d "$RUNNER_TEMP/fable-extract"
-          ROOT=$(find "$RUNNER_TEMP/fable-extract" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          ROOT="$RUNNER_TEMP/fable-extract"
+          if [ ! -f "$ROOT/project.yml" ]; then
+            ROOT=$(find "$RUNNER_TEMP/fable-extract" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          fi
           test -n "$ROOT"
           test -f "$ROOT/project.yml"
           test -d "$ROOT/FABLE"
@@ -54,21 +57,9 @@ jobs:
       - name: Run backend test suite
         run: python3 -m unittest discover -s backend -p "test_*.py" -v
 
-      - name: Verify Swift source syntax
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y swiftlang || true
-          if command -v swiftc >/dev/null 2>&1; then
-            find FABLE FABLETests -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
-          else
-            echo "Swift compiler unavailable on this runner; full compile is performed by the macOS build job."
-          fi
-
       - name: Commit imported source tree
         id: commit
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -92,6 +83,9 @@ jobs:
 
       - name: Generate Xcode project
         run: xcodegen generate
+
+      - name: Verify Swift source syntax
+        run: find FABLE FABLETests -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
 
       - name: Run iOS simulator tests
         run: |
