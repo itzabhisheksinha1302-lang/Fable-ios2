@@ -3,14 +3,22 @@ options:
   bundleIdPrefix: com.fableai
   deploymentTarget:
     iOS: "15.0"
+  createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "15.0"
     TARGETED_DEVICE_FAMILY: "1"
     PRODUCT_BUNDLE_IDENTIFIER: com.fableai.app
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
     INFOPLIST_KEY_CFBundleDisplayName: FABLE
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    INFOPLIST_KEY_NSCameraUsageDescription: "FABLE uses the camera so you can attach photos to conversations."
+    INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "FABLE accesses your photo library so you can attach images to conversations."
+    INFOPLIST_KEY_NSFaceIDUsageDescription: "FABLE uses biometric authentication to unlock locked conversations."
+    FABLE_AI_ENDPOINT: ""
+    INFOPLIST_KEY_FABLE_AI_ENDPOINT: "$(FABLE_AI_ENDPOINT)"
     GENERATE_INFOPLIST_FILE: YES
 targets:
   FABLE:
@@ -22,4 +30,28 @@ targets:
       base:
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
-        CODE_SIGN_IDENTITY: ""
+        CODE_SIGNING_IDENTITY: ""
+        ENABLE_TESTABILITY: YES
+  FABLETests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: FABLETests
+    dependencies:
+      - target: FABLE
+    settings:
+      base:
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_IDENTITY: ""
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/FABLE.app/FABLE"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  FABLE:
+    build:
+      targets:
+        FABLE: all
+        FABLETests: [test]
+    test:
+      targets:
+        - FABLETests

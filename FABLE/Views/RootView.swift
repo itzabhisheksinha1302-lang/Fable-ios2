@@ -1,0 +1,386 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Root coordinator view presenting Splash -> Onboarding -> Main FABLE Shell
+/// with the exact Liquid Glass top bar ([=] | [Chat Name / Fable AI] | [compose | :])
+/// and floating popovers/sheets matching the hand-drawn mockups.
+struct RootView: View {
+    @EnvironmentObject private var settingsStore: SettingsStore
+    @EnvironmentObject private var viewModel: ChatViewModel
+    @EnvironmentObject private var router: AppRouter
+
+    @State private var showFileImporter = false
+    @State private var showImagePicker = false
+    @State private var imagePickerSource: UIImagePickerController.SourceType = .photoLibrary
+    @State private var renameDraft = ""
+
+    var body: some View {
+        ZStack {
+            if router.showingSplash {
+                SplashView()
+                    .transition(.opacity)
+            } else if !settingsStore.settings.hasCompletedOnboarding {
+                OnboardingFlowView()
+                    .transition(.opacity)
+            } else {
+                mainShell
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.28), value: router.showingSplash)
+        .animation(.easeInOut(duration: 0.28), value: settingsStore.settings.hasCompletedOnboarding)
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) {
+                router.showingSplash = false
+            }
+        }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.pdf, .plainText, .utf8PlainText, .json, .commaSeparatedText, .data],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                viewModel.attachDocuments(from: urls)
+            case .failure(let error):
+                viewModel.bannerError = error.localizedDescription
+            }
+        }
+        .sheet(isPresented: $showImagePicker) {
+            ImagePicker(sourceType: imagePickerSource) { image in
+                viewModel.attachImage(image)
+            }
+        }
+        .sheet(isPresented: $router.showingShareSheet) {
+            ShareSheet(items: [router.sharePayloadText])
+        }
+        .sheet(isPresented: $router.showingUploadedFilesSheet) {
+            uploadedFilesSheet
+        }
+        .sheet(isPresented: $router.showingRenameAlert) {
+            renameChatSheet
+        }
+    }
+
+    private var mainShell: some View {
+        ZStack(alignment: .leading) {
+            FableAmbientBackground()
+
+            VStack(spacing: 0) {
+                if router.currentScreen == .home || router.currentScreen == .chat {
+                    topBar
+                }
+
+                Group {
+                    switch router.currentScreen {
+                    case .home:
+                        HomeView()
+                    case .chat:
+                        ChatView()
+                    case .work:
+                        WorkView()
+                    case .settings:
+                        SettingsView()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            // Sidebar drawer overlay
+            if router.showingSidebar {
+                Color.black.opacity(0.24)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                            router.showingSidebar = false
+                        }
+                    }
+                    .zIndex(10)
+
+                SidebarView()
+                    .transition(.move(edge: .leading))
+                    .zIndex(11)
+            }
+
+            // Floating '+' Attachment Popover (bottom-left above composer, matching sketch)
+            if router.showingAttachmentPopover {
+                Color.black.opacity(0.10)
+                    .ignoresSafeArea()
+                    .onTapGesture { router.showingAttachmentPopover = false }
+                    .zIndex(12)
+
+                VStack {
+                    Spacer()
+                    HStack {
+                        AttachmentPopoverView(
+                            onCamera: {
+                                router.showingAttachmentPopover = false
+                                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                                    imagePickerSource = .camera
+                                    showImagePicker = true
+                                } else {
+                                    viewModel.bannerError = "Camera is not available on this device."
+                                }
+                            },
+                            onPhotos: {
+                                router.showingAttachmentPopover = false
+                                imagePickerSource = .photoLibrary
+                                showImagePicker = true
+                            },
+                            onFiles: {
+                                router.showingAttachmentPopover = false
+                                showFileImporter = true
+                            },
+                            onPlugins: {
+                                router.showingAttachmentPopover = false
+                                viewModel.bannerError = "No external plugins are configured. Configure your AI backend in Settings."
+                            },
+                            onToggleThinkHarder: {
+                                viewModel.thinkHarderEnabled.toggle()
+                                router.showingAttachmentPopover = false
+                            },
+                            thinkHarderEnabled: viewModel.thinkHarderEnabled
+                        )
+                        .padding(.leading, 16)
+                        .padding(.bottom, 74)
+                        Spacer()
+                    }
+                }
+                .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
+                .zIndex(13)
+            }
+
+            // Floating ':' Chat Menu Popover (top-right, matching sketch)
+            if router.showingChatMenuPopover {
+                Color.black.opacity(0.10)
+                    .ignoresSafeArea()
+                    .onTapGesture { router.showingChatMenuPopover = false }
+                    .zIndex(14)
+
+                VStack {
+                    HStack {
+                        Spacer()
+                        ChatMenuPopoverView(
+                            chatTitle: viewModel.activeConversation?.title ?? "New Chat",
+                            isPinned: viewModel.activeConversation?.isPinned ?? false,
+                            isLocked: viewModel.activeConversation?.isLocked ?? false,
+                            onRename: {
+                                router.showingChatMenuPopover = false
+                                renameDraft = viewModel.activeConversation?.title ?? ""
+                                router.showingRenameAlert = true
+                            },
+                            onShare: {
+                                router.showingChatMenuPopover = false
+                                if let conv = viewModel.activeConversation {
+                                    router.presentShare(text: ConversationExporter.markdown(for: conv))
+                                }
+                            },
+                            onTogglePin: {
+                                viewModel.togglePinActiveConversation()
+                                router.showingChatMenuPopover = false
+                            },
+                            onToggleLock: {
+                                viewModel.toggleLockActiveConversation()
+                                router.showingChatMenuPopover = false
+                            },
+                            onUploadedFiles: {
+                                router.showingChatMenuPopover = false
+                                router.showingUploadedFilesSheet = true
+                            },
+                            onFindInChat: {
+                                router.showingChatMenuPopover = false
+                                router.currentScreen = .chat
+                                router.showingFindInChat = true
+                            },
+                            onClearHistory: {
+                                viewModel.clearActiveConversationHistory()
+                                router.showingChatMenuPopover = false
+                            },
+                            onDelete: {
+                                if let id = viewModel.activeConversationId {
+                                    viewModel.deleteConversation(id)
+                                }
+                                router.showingChatMenuPopover = false
+                                router.currentScreen = .home
+                            }
+                        )
+                        .padding(.trailing, 14)
+                        .padding(.top, 56)
+                    }
+                    Spacer()
+                }
+                .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
+                .zIndex(15)
+            }
+
+            // Expandable Activity Sheet (bottom sheet matching sketch p.3)
+            if router.showingActivitySheet,
+               let msgId = router.inspectingActivityMessageId,
+               let msg = viewModel.activeConversation?.messages.first(where: { $0.id == msgId }) {
+                Color.black.opacity(0.20)
+                    .ignoresSafeArea()
+                    .onTapGesture { router.showingActivitySheet = false }
+                    .zIndex(16)
+
+                VStack {
+                    Spacer()
+                    ActivitySheetView(message: msg) {
+                        router.showingActivitySheet = false
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .zIndex(17)
+            }
+        }
+        .animation(.spring(response: 0.34, dampingFraction: 0.84), value: router.showingSidebar)
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: router.showingAttachmentPopover)
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: router.showingChatMenuPopover)
+        .animation(.spring(response: 0.32, dampingFraction: 0.84), value: router.showingActivitySheet)
+    }
+
+    /// Top Liquid Glass bar matching the exact hand-drawn mockup:
+    /// Left: circular [=] button | Center: [Chat Name / Fable AI] pill | Right: [compose | :] dual pill
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                router.closeAllPopovers()
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                    router.showingSidebar = true
+                }
+            } label: {
+                Image(systemName: "line.2.horizontal.decrease")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .frame(width: 42, height: 42)
+                    .fableGlassCapsule()
+            }
+            .buttonStyle(FablePressStyle())
+            .accessibilityLabel("Open navigation sidebar")
+
+            Spacer(minLength: 4)
+
+            // Center title pill (shown on Chat or when an active chat exists)
+            Button {
+                if viewModel.activeConversation != nil {
+                    router.currentScreen = .chat
+                }
+            } label: {
+                VStack(spacing: 0) {
+                    Text(router.currentScreen == .chat
+                         ? (viewModel.activeConversation?.title ?? "Fable AI")
+                         : "Fable AI")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    if router.currentScreen == .chat {
+                        Text("Fable AI")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 40)
+                .frame(maxWidth: 185)
+                .fableGlassCapsule()
+            }
+            .buttonStyle(FablePressStyle())
+            .accessibilityLabel("Current conversation header")
+
+            Spacer(minLength: 4)
+
+            // Right dual Liquid Glass pill: [compose | :]
+            HStack(spacing: 2) {
+                Button {
+                    viewModel.createNewConversation()
+                    router.navigate(to: .chat)
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.primary)
+                        .frame(width: 36, height: 40)
+                }
+                .accessibilityLabel("New chat")
+
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                        router.showingChatMenuPopover.toggle()
+                        router.showingAttachmentPopover = false
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .rotationEffect(.degrees(90))
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.primary)
+                        .frame(width: 32, height: 40)
+                }
+                .accessibilityLabel("Chat options menu")
+            }
+            .padding(.horizontal, 4)
+            .fableGlassCapsule()
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+    }
+
+    private var uploadedFilesSheet: some View {
+        NavigationView {
+            let files = viewModel.activeConversation?.allAttachments ?? []
+            List {
+                if files.isEmpty {
+                    Text("No files have been attached to this conversation yet.")
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(files) { att in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(att.fileName)
+                                .font(.system(size: 15, weight: .semibold))
+                            Text("\(att.kind.rawValue.uppercased()) · \(att.formattedSize)")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                            if let note = att.extractionNote {
+                                Text(note)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+            .navigationTitle("Uploaded Files")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { router.showingUploadedFilesSheet = false }
+                }
+            }
+        }
+    }
+
+    private var renameChatSheet: some View {
+        NavigationView {
+            Form {
+                Section(header: Text("Conversation Title")) {
+                    TextField("Chat name", text: $renameDraft)
+                }
+            }
+            .navigationTitle("Rename Chat")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { router.showingRenameAlert = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        viewModel.renameActiveConversation(to: renameDraft)
+                        router.showingRenameAlert = false
+                    }
+                    .disabled(renameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+}
