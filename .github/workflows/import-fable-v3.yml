@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1gYhMD6axX22HdOwtfI_f5lj7uu626lSu&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
+          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1KmkhTNHYAbs8uaISWcY49rK8-9ivVoXh&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
           unzip -t "$RUNNER_TEMP/Fable-ios2-updated.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
           unzip -q "$RUNNER_TEMP/Fable-ios2-updated.zip" -d "$RUNNER_TEMP/fable-extract"
