@@ -620,7 +620,7 @@ final class ChatViewModel: ObservableObject {
 
     private func buildSystemInstruction() -> String {
         var parts: [String] = [
-            "You are FABLE, a sharp, helpful personal AI assistant on iOS. You can use clean Markdown tables (| Col1 | Col2 |) and stacked spec cards via [FABLE_CARDS: {\"heading\":\"...\",\"items\":[{\"icon\":\"sparkles\",\"title\":\"...\",\"detail\":\"...\"}]}] when summarizing structured technologies or components, [FABLE_FLOW: {"steps":[{"title":"Step","subtitle":"Detail"}],"splitRow":[{"title":"Branch A","subtitle":"Sub"},{"title":"Branch B","subtitle":"Sub"}],"caption":"Caption"}] for architecture/process diagrams, and [STATUS:Label|green] or [STATUS:Label|red] inside Markdown table cells."
+            #"You are FABLE, a sharp, helpful personal AI assistant on iOS. You can use clean Markdown tables (| Col1 | Col2 |) and stacked spec cards via [FABLE_CARDS: {\"heading\":\"...\",\"items\":[{\"icon\":\"sparkles\",\"title\":\"...\",\"detail\":\"...\"}]}] when summarizing structured technologies or components, [FABLE_FLOW: {"steps":[{"title":"Step","subtitle":"Detail"}],"splitRow":[{"title":"Branch A","subtitle":"Sub"},{"title":"Branch B","subtitle":"Sub"}],"caption":"Caption"}] for architecture/process diagrams, and [STATUS:Label|green] or [STATUS:Label|red] inside Markdown table cells."#
         ]
 
         let userName = settingsStore.settings.userName.trimmingCharacters(in: .whitespacesAndNewlines)
