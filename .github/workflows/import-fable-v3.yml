@@ -1,4 +1,4 @@
-name: Import FABLE archive and build IPA (final)
+name: Import refreshed FABLE archive and build IPA
 
 on:
   push:
