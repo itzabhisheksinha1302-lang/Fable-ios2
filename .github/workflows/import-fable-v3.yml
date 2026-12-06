@@ -135,6 +135,50 @@ jobs:
               else:
                   print("No legacy malformed prompt found; leaving refreshed source unchanged")
 
+      - name: Normalize escaped newlines in imported Swift sources
+        shell: python
+        run: |
+          from pathlib import Path
+
+          slash_n = chr(92) + "n"
+          vm = Path("FABLE/ViewModels/ChatViewModel.swift")
+          lines = vm.read_text().splitlines()
+          for i, line in enumerate(lines):
+              if line.startswith("    private func dispatchAIRequest(") and slash_n in line:
+                  out = []
+                  in_string = False
+                  escaped = False
+                  j = 0
+                  while j < len(line):
+                      ch = line[j]
+                      if ch == '"' and not escaped:
+                          in_string = not in_string
+                      if ch == chr(92) and j + 1 < len(line) and line[j + 1] == "n" and not in_string:
+                          out.append("\\n")
+                          j += 2
+                          escaped = False
+                          continue
+                      out.append(ch)
+                      if ch == chr(92) and not escaped:
+                          escaped = True
+                      else:
+                          escaped = False
+                      j += 1
+                  lines[i] = "".join(out)
+                  print("Restored source line breaks in dispatchAIRequest")
+          vm.write_text("\\n".join(lines) + "\\n")
+
+          chat = Path("FABLE/Views/Chat/ChatView.swift")
+          source = chat.read_text()
+          if source.endswith("}\\\\n"):
+              source = source[:-3] + "\\n"
+              chat.write_text(source)
+
+          keychain = Path("FABLE/Services/Persistence/KeychainStore.swift")
+          source = keychain.read_text()
+          source = source.replace(slash_n + "    static let humanVoiceKeyAccount", "\\n    static let humanVoiceKeyAccount")
+          keychain.write_text(source)
+
       - name: Fix lowerPrompt declaration order
         shell: python
         run: |
