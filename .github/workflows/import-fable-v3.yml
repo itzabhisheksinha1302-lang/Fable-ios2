@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1hNcu-CAiKPZSc71YYapsiaw2Nf5bHY-O&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
+          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1gYhMD6axX22HdOwtfI_f5lj7uu626lSu&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
           unzip -t "$RUNNER_TEMP/Fable-ios2-updated.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
           unzip -q "$RUNNER_TEMP/Fable-ios2-updated.zip" -d "$RUNNER_TEMP/fable-extract"
@@ -109,8 +109,6 @@ jobs:
           rm -f FABLE/GlassStyle.swift
           rm -f FABLE/KeychainStore.swift
           rm -f FABLE/FABLEApp.swift
-          # This unused draft client targets a different protocol contract and prevents the app from compiling.
-          # The app's active GeminiAPIClient remains intact and is the configured AI service.
           rm -f FABLE/Services/AI/FableHTTPClient.swift
           rm -f .github/workflows/ios-release.yml
           find . -type d -name __pycache__ -prune -exec rm -rf {} +
@@ -131,7 +129,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "Implement modular FABLE iOS 15 architecture, mockup UI, and test suite"
+            git commit -m "Import refreshed FABLE source archive (3)"
             git push origin HEAD:fable-modular-ios15-import
           else
             echo "Archive already matches the committed source tree; no new commit is needed."
@@ -164,7 +162,7 @@ jobs:
           if [ -n "$SIM_DEST" ]; then
             xcodebuild test -project FABLE.xcodeproj -scheme FABLE -sdk iphonesimulator -destination "id=$SIM_DEST" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
           else
-            xcodebuild test -project FABLE.xcodeproj -scheme FABLE -sdk iphonesimulator -destination "platform=iOS Simulator,name=iPhone 16" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
+            xcodebuild test -project FABLE.xcodeproj -scheme FABLE -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
           fi
 
       - name: Build unsigned iOS release app
