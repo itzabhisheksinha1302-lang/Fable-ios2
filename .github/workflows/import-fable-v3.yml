@@ -1,4 +1,4 @@
-name: Import latest FABLE archive and build IPA
+name: Fetch FABLE archive from Drive and build IPA
 
 on:
   push:
@@ -26,21 +26,17 @@ jobs:
           ref: fable-modular-ios15-import
           fetch-depth: 0
 
-      - name: Download and validate supplied archive
+      - name: Download latest FABLE archive from Google Drive
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE="$GITHUB_WORKSPACE/Fable-ios2-v3.zip"
-          if [ -f "$ARCHIVE" ]; then
-            cp "$ARCHIVE" "$RUNNER_TEMP/Fable-ios2-v3.zip"
-          else
-            ZIP_COMMIT=$(git log --all --diff-filter=A -n 1 --format=%H -- Fable-ios2-v3.zip)
-            test -n "$ZIP_COMMIT"
-            git show "$ZIP_COMMIT:Fable-ios2-v3.zip" > "$RUNNER_TEMP/Fable-ios2-v3.zip"
-          fi
-          unzip -t "$RUNNER_TEMP/Fable-ios2-v3.zip"
+          python3 -m pip install --user gdown
+          export PATH="$HOME/.local/bin:$PATH"
+          gdown --fuzzy "https://drive.google.com/file/d/1AwvgSRJRqIZFrIFvNH16W37zEjYc9WVo/view?usp=drivesdk" -O "$RUNNER_TEMP/Fable-latest.zip"
+          test -s "$RUNNER_TEMP/Fable-latest.zip"
+          unzip -t "$RUNNER_TEMP/Fable-latest.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
-          unzip -q "$RUNNER_TEMP/Fable-ios2-v3.zip" -d "$RUNNER_TEMP/fable-extract"
+          unzip -q "$RUNNER_TEMP/Fable-latest.zip" -d "$RUNNER_TEMP/fable-extract"
           ROOT="$RUNNER_TEMP/fable-extract"
           if [ ! -f "$ROOT/project.yml" ]; then
             ROOT=$(find "$RUNNER_TEMP/fable-extract" -mindepth 1 -maxdepth 1 -type d | head -n 1)
@@ -198,7 +194,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "Import refreshed FABLE source archive (3)"
+            git commit -m "Import refreshed FABLE source archive from Drive"
             git push origin HEAD:fable-modular-ios15-import
           else
             echo "Archive already matches the committed source tree; no new commit is needed."
