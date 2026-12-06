@@ -30,10 +30,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1XbkrxdWJ2Z6Xgftp1B_bUU-r-DCqSIK_&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
-          unzip -t "$RUNNER_TEMP/Fable-ios2-updated.zip"
+          ARCHIVE="$GITHUB_WORKSPACE/Fable-ios2-v3.zip"
+          test -f "$ARCHIVE"
+          cp "$ARCHIVE" "$RUNNER_TEMP/Fable-ios2-v3.zip"
+          unzip -t "$RUNNER_TEMP/Fable-ios2-v3.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
-          unzip -q "$RUNNER_TEMP/Fable-ios2-updated.zip" -d "$RUNNER_TEMP/fable-extract"
+          unzip -q "$RUNNER_TEMP/Fable-ios2-v3.zip" -d "$RUNNER_TEMP/fable-extract"
           ROOT="$RUNNER_TEMP/fable-extract"
           if [ ! -f "$ROOT/project.yml" ]; then
             ROOT=$(find "$RUNNER_TEMP/fable-extract" -mindepth 1 -maxdepth 1 -type d | head -n 1)
