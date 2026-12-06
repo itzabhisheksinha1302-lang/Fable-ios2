@@ -158,40 +158,20 @@ jobs:
         run: |
           from pathlib import Path
 
-          chat = Path("FABLE/Views/Chat/ChatView.swift")
-          source = chat.read_text()
-          snake = "/// Playable Snake mini-game"
-          collage = "/// Renders web research images"
-          quiz = "/// Interactive multi-question Quiz Card"
-          if snake in source and collage in source:
-              start = source.index(snake)
-              end = source.index(collage, start)
-              source = source[:start] + source[end:]
-          if quiz in source:
-              source = source[:source.index(quiz)].rstrip() + "\\n"
-          chat.write_text(source)
+          # Keep the richer private card implementations already in ChatView.
+          # The separate file contains duplicate type names, so omit it from the target.
+          duplicate_cards = Path("FABLE/Views/Chat/FableInteractiveCards.swift")
+          if duplicate_cards.exists():
+              duplicate_cards.unlink()
 
           vm = Path("FABLE/ViewModels/ChatViewModel.swift")
           source = vm.read_text()
-          start = source.find("private func dispatchAIRequest")
-          if start < 0:
-              raise SystemExit("dispatchAIRequest insertion point not found")
-          end = source.find("\\n    private func ", start + 1)
-          if end < 0:
-              end = len(source)
-          chunk = source[start:end]
           declaration = "        let lowerPrompt = userMessage.content.lowercased()"
-          seen = False
-          kept = []
-          for line in chunk.splitlines():
-              if line == declaration:
-                  if seen:
-                      continue
-                  seen = True
-              kept.append(line)
-          chunk = "\\n".join(kept)
-          chunk = chunk.replace("!mergedSources.isEmpty", "!parsed.sources.isEmpty")
-          source = source[:start] + chunk + source[end:]
+          first = source.find(declaration)
+          second = source.find(declaration, first + len(declaration)) if first >= 0 else -1
+          if second >= 0:
+              source = source[:second] + source[second + len(declaration):]
+          source = source.replace("!mergedSources.isEmpty", "!parsed.sources.isEmpty")
           vm.write_text(source)
 
           keychain = Path("FABLE/Services/Persistence/KeychainStore.swift")
@@ -201,10 +181,10 @@ jobs:
               marker = '    static let geminiAPIKeyAccount = "fable-gemini-api-key"'
               if marker not in source:
                   raise SystemExit("Keychain account insertion point not found")
-              source = source.replace(marker, marker + "\\n" + account, 1)
+              source = source.replace(marker, marker + "\n" + account, 1)
               keychain.write_text(source)
 
-          print("Applied duplicate-view, duplicate-variable, scope, and Keychain fixes")
+          print("Applied duplicate-type, duplicate-variable, scope, and Keychain fixes")
       - name: Fix mismatched glass surface modifiers
         shell: python
         run: |
