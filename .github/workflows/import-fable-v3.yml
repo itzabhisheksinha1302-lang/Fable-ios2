@@ -116,7 +116,7 @@ jobs:
               source = source.replace('        let assistantId = assistantMessage.id\n        let lowerPrompt = userMessage.content.lowercased()\n        let wantsImageGen',
                                       '        let assistantId = assistantMessage.id\n        let wantsImageGen', 1)
               p.write_text(source)
-              print("Fixed lowerPrompt declaration order")
+              print("Fixed lowerPrompt declaration order with real line breaks")
           else:
               print("No lowerPrompt ordering repair required")
 
