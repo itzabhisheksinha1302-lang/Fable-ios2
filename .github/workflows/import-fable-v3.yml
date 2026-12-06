@@ -1,4 +1,4 @@
-name: Fetch FABLE archive from Drive and build IPA
+name: Fetch FABLE archive from Drive and build IPA (newline repair)
 
 on:
   push:
