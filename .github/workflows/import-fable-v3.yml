@@ -190,26 +190,45 @@ jobs:
               keychain.write_text(source)
 
           print("Restored pristine source and applied safe compile fixes")
-      - name: Normalize escaped newline damage in Swift sources
+      - name: Normalize and verify repaired Swift source
         shell: python
         run: |
           from pathlib import Path
+          import re
+
           slash_n = chr(92) + "n"
           newline = chr(10)
+
+          # These two exact locations were damaged by earlier string-based edits.
           chat = Path("FABLE/Views/Chat/ChatView.swift")
           if chat.exists():
               source = chat.read_text()
-              if source.endswith("}" + slash_n):
-                  chat.write_text(source[:-2] + newline)
-                  print("Fixed literal escaped newline at ChatView.swift EOF")
+              source = re.sub(re.escape("}") + re.escape(slash_n) + r"\\s*$", "}" + newline, source)
+              chat.write_text(source)
+
           keychain = Path("FABLE/Services/Persistence/KeychainStore.swift")
           if keychain.exists():
               source = keychain.read_text()
-              marker = 'static let geminiAPIKeyAccount = "fable-gemini-api-key"' + slash_n + '    static let humanVoiceKeyAccount'
-              if marker in source:
-                  source = source.replace(marker, marker.replace(slash_n, newline), 1)
-                  keychain.write_text(source)
-                  print("Fixed escaped newline between KeychainStore account declarations")
+              source = source.replace(
+                  'static let geminiAPIKeyAccount = "fable-gemini-api-key"' + slash_n + '    static let humanVoiceKeyAccount',
+                  'static let geminiAPIKeyAccount = "fable-gemini-api-key"' + newline + '    static let humanVoiceKeyAccount'
+              )
+              # Ensure the account declaration exists exactly once on its own line.
+              if "static let humanVoiceKeyAccount" not in source:
+                  marker = '    static let geminiAPIKeyAccount = "fable-gemini-api-key"'
+                  if marker not in source:
+                      raise SystemExit("Keychain insertion marker missing")
+                  source = source.replace(marker, marker + newline + '    static let humanVoiceKeyAccount = "fable-human-voice-api-key"', 1)
+              keychain.write_text(source)
+
+          # Fail in the import job if either known corruption remains.
+          chat_text = chat.read_text()
+          keychain_text = keychain.read_text()
+          if chat_text.endswith("}" + slash_n):
+              raise SystemExit("ChatView still ends with a literal escaped newline")
+          if re.search(r'geminiAPIKeyAccount[^\\n]*\\\\n\\s+static let humanVoiceKeyAccount', keychain_text):
+              raise SystemExit("KeychainStore still contains an escaped newline between declarations")
+          print("Swift newline repairs verified")
       - name: Fix mismatched glass surface modifiers
         shell: python
         run: |
