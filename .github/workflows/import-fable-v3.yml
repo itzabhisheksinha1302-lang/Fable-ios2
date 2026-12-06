@@ -64,6 +64,9 @@ jobs:
           rm -f FABLE/GlassStyle.swift
           rm -f FABLE/KeychainStore.swift
           rm -f FABLE/FABLEApp.swift
+          # This unused draft client targets a different protocol contract and prevents the app from compiling.
+          # The app's active GeminiAPIClient remains intact and is the configured AI service.
+          rm -f FABLE/Services/AI/FableHTTPClient.swift
           rm -f .github/workflows/ios-release.yml
           find . -type d -name __pycache__ -prune -exec rm -rf {} +
           find . -type f -name '*.pyc' -delete
