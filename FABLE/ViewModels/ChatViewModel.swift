@@ -1,4 +1,520 @@
-import Foundation\nimport Combine\nimport UIKit\nimport LocalAuthentication\nimport UserNotifications\n\n@MainActor\nfinal class ChatViewModel: ObservableObject {\n    @Published private(set) var conversations: [Conversation] = []\n    @Published var activeConversationId: UUID?\n    @Published private(set) var workItems: [WorkItem] = []\n\n    @Published var draftText: String = ""\n    @Published var pendingAttachments: [AttachmentItem] = []\n    @Published var selectedMode: ConversationMode = .chat\n    @Published var thinkHarderEnabled: Bool = false\n    @Published var searchQueryInChat: String = ""\n    @Published var sidebarSearchQuery: String = ""\n    @Published var bannerError: String?\n    @Published private(set) var activeRequestConversationIds: Set<UUID> = []\n    @Published private(set) var unlockedConversationIds: Set<UUID> = []\n    @Published var taskBrowserURL: URL?\n    @Published var showingTaskPiP: Bool = false\n\n    private let aiService: AIServiceProtocol\n    private let conversationStore: ConversationStoring\n    private let settingsStore: SettingsStore\n    private let networkMonitor: NetworkMonitoring\n    private let attachmentManager: AttachmentManager\n\n    private var activeTasks: [UUID: Task<Void, Never>] = [:]\n    private let persistenceQueue = DispatchQueue(label: "com.fableai.persistence", qos: .utility)\n    private var lastStreamUpdateAt: Date = .distantPast\n\n    init(\n        aiService: AIServiceProtocol,\n        conversationStore: ConversationStoring,\n        settingsStore: SettingsStore,\n        networkMonitor: NetworkMonitoring,\n        attachmentManager: AttachmentManager\n    ) {\n        self.aiService = aiService\n        self.conversationStore = conversationStore\n        self.settingsStore = settingsStore\n        self.networkMonitor = networkMonitor\n        self.attachmentManager = attachmentManager\n        self.thinkHarderEnabled = settingsStore.settings.thinkHarderDefault\n\n        restorePersistedState()\n    }\n\n    // MARK: - Computed Properties\n\n    var activeConversation: Conversation? {\n        guard let id = activeConversationId else { return nil }\n        return conversations.first(where: { $0.id == id })\n    }\n\n    var sortedConversations: [Conversation] {\n        let persistent = conversations.filter { !$0.isTemporary }\n        let query = sidebarSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()\n        let filtered: [Conversation]\n        if query.isEmpty {\n            filtered = persistent\n        } else {\n            filtered = persistent.filter { conv in\n                conv.title.lowercased().contains(query) ||\n                conv.messages.contains(where: { $0.content.lowercased().contains(query) })\n            }\n        }\n        return filtered.sorted { lhs, rhs in\n            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }\n            return lhs.updatedAt > rhs.updatedAt\n        }\n    }\n\n    var isCurrentConversationLoading: Bool {\n        guard let id = activeConversationId else { return false }\n        return activeRequestConversationIds.contains(id)\n    }\n\n    var currentConversationMessages: [ChatMessage] {\n        guard let conv = activeConversation else { return [] }\n        let query = searchQueryInChat.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()\n        guard !query.isEmpty else { return conv.messages }\n        return conv.messages.filter { $0.content.lowercased().contains(query) }\n    }\n\n    var isActiveConversationLockedOut: Bool {\n        guard let conv = activeConversation else { return false }\n        return conv.isLocked && !unlockedConversationIds.contains(conv.id)\n    }\n\n    var greetingText: String {\n        let hour = Calendar.current.component(.hour, from: Date())\n        let prefix: String\n        if hour < 12 { prefix = "Morning" }\n        else if hour < 17 { prefix = "Afternoon" }\n        else { prefix = "Evening" }\n\n        let name = settingsStore.settings.userName.trimmingCharacters(in: .whitespacesAndNewlines)\n        return name.isEmpty ? "\(prefix)!" : "\(prefix), \(name)!"\n    }\n\n    var homeStatusSummary: String {\n        if !networkMonitor.isOnline {\n            return "Offline · \(sortedConversations.count) saved chat\(sortedConversations.count == 1 ? "" : "s")"\n        }\n        if !settingsStore.hasAPIKeyConfigured {\n            return "Add Gemini API key in Settings"\n        }\n        let totalMessages = sortedConversations.reduce(0) { $0 + $1.messages.count }\n        return "\(settingsStore.settings.geminiModel) · \(sortedConversations.count) chat\(sortedConversations.count == 1 ? "" : "s") · \(totalMessages) msgs"\n    }\n\n    // MARK: - Persistence & Lifecycle\n\n    private func restorePersistedState() {\n        let loaded = conversationStore.loadState()\n        self.conversations = loaded.conversations\n        self.workItems = loaded.workItems\n        if let savedActiveId = loaded.activeConversationId,\n           loaded.conversations.contains(where: { $0.id == savedActiveId }) {\n            self.activeConversationId = savedActiveId\n            if let conv = activeConversation {\n                self.draftText = conv.draftText\n                self.selectedMode = conv.mode\n            }\n        }\n    }\n\n    func persistNow() {\n        saveActiveDraftToConversation()\n        let persistentConversations = conversations.filter { !$0.isTemporary }\n        let persistentActiveId = persistentConversations.contains(where: { $0.id == activeConversationId })\n            ? activeConversationId\n            : persistentConversations.first?.id\n        let workSnapshot = workItems\n        let store = conversationStore\n        persistenceQueue.async {\n            try? store.saveState(\n                conversations: persistentConversations,\n                workItems: workSnapshot,\n                activeConversationId: persistentActiveId\n            )\n        }\n    }\n\n    func cleanupOrphanedAttachments() {\n        var referenced = Set<String>()\n        for conv in conversations {\n            for msg in conv.messages {\n                for att in msg.attachments {\n                    referenced.insert(att.storedRelativePath)\n                }\n            }\n        }\n        for att in pendingAttachments {\n            referenced.insert(att.storedRelativePath)\n        }\n        for item in workItems {\n            if let path = item.attachmentRelativePath {\n                referenced.insert(path)\n            }\n        }\n        attachmentManager.cleanupOrphanedFiles(referencedPaths: referenced)\n    }\n\n    // MARK: - Conversation Management\n\n    @discardableResult\n    func createNewConversation(mode: ConversationMode? = nil, temporary: Bool = false) -> Conversation {\n        saveActiveDraftToConversation()\n        let conv = Conversation(\n            title: temporary ? "Temporary Chat" : "New Chat",\n            isTemporary: temporary,\n            mode: mode ?? selectedMode\n        )\n        conversations.insert(conv, at: 0)\n        activeConversationId = conv.id\n        draftText = ""\n        pendingAttachments = []\n        searchQueryInChat = ""\n        bannerError = nil\n        if !temporary {\n            persistNow()\n        }\n        return conv\n    }\n\n    func selectConversation(_ id: UUID) {\n        guard id != activeConversationId else { return }\n        saveActiveDraftToConversation()\n        activeConversationId = id\n        searchQueryInChat = ""\n        bannerError = nil\n        if let conv = activeConversation {\n            draftText = conv.draftText\n            selectedMode = conv.mode\n        }\n        persistNow()\n    }\n\n    func renameActiveConversation(to newTitle: String) {\n        let cleaned = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)\n        guard !cleaned.isEmpty, let index = activeConversationIndex else { return }\n        conversations[index].title = String(cleaned.prefix(80))\n        conversations[index].updatedAt = Date()\n        persistNow()\n    }\n\n    func togglePinActiveConversation() {\n        guard let index = activeConversationIndex else { return }\n        conversations[index].isPinned.toggle()\n        conversations[index].updatedAt = Date()\n        persistNow()\n    }\n\n    func toggleLockActiveConversation() {\n        guard let index = activeConversationIndex else { return }\n        let convId = conversations[index].id\n        conversations[index].isLocked.toggle()\n        if conversations[index].isLocked {\n            unlockedConversationIds.remove(convId)\n        } else {\n            unlockedConversationIds.insert(convId)\n        }\n        persistNow()\n    }\n\n    func unlockActiveConversation() {\n        guard let conv = activeConversation else { return }\n        let context = LAContext()\n        var error: NSError?\n        if context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) {\n            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock '\(conv.title)'") { [weak self] success, _ in\n                Task { @MainActor in\n                    if success {\n                        self?.unlockedConversationIds.insert(conv.id)\n                    } else {\n                        self?.bannerError = "Authentication cancelled. Conversation remains locked."\n                    }\n                }\n            }\n        } else {\n            unlockedConversationIds.insert(conv.id)\n        }\n    }\n\n    func clearActiveConversationHistory() {\n        guard let index = activeConversationIndex else { return }\n        let convId = conversations[index].id\n        cancelGeneration(for: convId)\n        for msg in conversations[index].messages {\n            for att in msg.attachments {\n                attachmentManager.removeAttachment(att)\n            }\n        }\n        conversations[index].messages = []\n        conversations[index].updatedAt = Date()\n        persistNow()\n    }\n\n    func deleteConversation(_ id: UUID) {\n        cancelGeneration(for: id)\n        if let index = conversations.firstIndex(where: { $0.id == id }) {\n            let removed = conversations.remove(at: index)\n            for msg in removed.messages {\n                for att in msg.attachments {\n                    attachmentManager.removeAttachment(att)\n                }\n            }\n        }\n        if activeConversationId == id {\n            activeConversationId = conversations.first?.id\n            draftText = activeConversation?.draftText ?? ""\n        }\n        persistNow()\n    }\n\n    func deleteAllData() {\n        for id in activeTasks.keys {\n            cancelGeneration(for: id)\n        }\n        conversations = []\n        workItems = []\n        activeConversationId = nil\n        draftText = ""\n        pendingAttachments = []\n        attachmentManager.removeAllAttachments()\n        try? conversationStore.clearAll()\n    }\n\n    // MARK: - Attachments\n\n    func attachImage(_ image: UIImage) {\n        bannerError = nil\n        do {\n            let item = try attachmentManager.storeImage(image)\n            pendingAttachments.append(item)\n        } catch {\n            bannerError = error.localizedDescription\n        }\n    }\n\n    func attachDocuments(from urls: [URL]) {\n        bannerError = nil\n        for url in urls {\n            do {\n                let item = try attachmentManager.importDocument(from: url)\n                pendingAttachments.append(item)\n            } catch {\n                bannerError = error.localizedDescription\n            }\n        }\n    }\n\n    func removePendingAttachment(_ item: AttachmentItem) {\n        pendingAttachments.removeAll(where: { $0.id == item.id })\n        attachmentManager.removeAttachment(item)\n    }\n\n    func fileURL(for attachment: AttachmentItem) -> URL {\n        attachmentManager.fileURL(for: attachment)\n    }\n\n    // MARK: - Sending, Streaming, Retry, Cancellation\n\n    func sendNewConversationFromHome() {\n        let textToKeep = draftText\n        let attachmentsToKeep = pendingAttachments\n        createNewConversation(mode: selectedMode)\n        draftText = textToKeep\n        pendingAttachments = attachmentsToKeep\n        sendDraft()\n    }\n\n    func sendDraft() {\n        let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)\n        guard !trimmed.isEmpty || !pendingAttachments.isEmpty else { return }\n\n        let conversationId: UUID\n        if let existing = activeConversationId, conversations.contains(where: { $0.id == existing }) {\n            conversationId = existing\n        } else {\n            let created = createNewConversation(mode: selectedMode)\n            conversationId = created.id\n        }\n\n        guard !activeRequestConversationIds.contains(conversationId) else {\n            bannerError = AIServiceError.duplicateRequest.localizedDescription\n            return\n        }\n\n        let attachmentsToSend = pendingAttachments\n        let messageText = trimmed.isEmpty ? "Attached \(attachmentsToSend.count) file(s)" : trimmed\n\n        draftText = ""\n        pendingAttachments = []\n        bannerError = nil\n\n        let userMessage = ChatMessage(\n            conversationId: conversationId,\n            role: .user,\n            content: messageText,\n            status: networkMonitor.isOnline ? .completed : .queued,\n            attachments: attachmentsToSend\n        )\n\n        appendMessage(userMessage, to: conversationId)\n        if !networkMonitor.isOnline {\n            autoTitleIfNeeded(conversationId: conversationId, firstPrompt: messageText)\n        }\n        persistNow()\n\n        guard networkMonitor.isOnline else {\n            bannerError = AIServiceError.offline.localizedDescription\n            return\n        }\n\n        dispatchAIRequest(for: conversationId, triggeredBy: userMessage)\n    }\n\n    func retryMessage(_ message: ChatMessage) {\n        let convId = message.conversationId\n        guard !activeRequestConversationIds.contains(convId) else { return }\n        guard networkMonitor.isOnline else {\n            bannerError = AIServiceError.offline.localizedDescription\n            return\n        }\n        bannerError = nil\n\n        if message.role == .user {\n            updateMessage(message.id, in: convId) { msg in\n                msg.status = .completed\n                msg.errorMessage = nil\n            }\n            dispatchAIRequest(for: convId, triggeredBy: message)\n        } else if let convIndex = conversations.firstIndex(where: { $0.id == convId }),\n                  let msgIndex = conversations[convIndex].messages.firstIndex(where: { $0.id == message.id }) {\n            let precedingUser = conversations[convIndex].messages[..<msgIndex].last(where: { $0.role == .user })\n            conversations[convIndex].messages.remove(at: msgIndex)\n            persistNow()\n            if let userMsg = precedingUser {\n                dispatchAIRequest(for: convId, triggeredBy: userMsg)\n            }\n        }\n    }\n\n    func cancelActiveGeneration() {\n        guard let convId = activeConversationId else { return }\n        cancelGeneration(for: convId)\n    }\n\n    func cancelGeneration(for conversationId: UUID) {\n        activeTasks[conversationId]?.cancel()\n        activeTasks[conversationId] = nil\n        activeRequestConversationIds.remove(conversationId)\n\n        if let convIndex = conversations.firstIndex(where: { $0.id == conversationId }),\n           let lastIdx = conversations[convIndex].messages.indices.last,\n           conversations[convIndex].messages[lastIdx].role == .assistant,\n           conversations[convIndex].messages[lastIdx].status.isInFlight {\n            conversations[convIndex].messages[lastIdx].status = .cancelled\n            conversations[convIndex].messages[lastIdx].errorMessage = "Generation cancelled."\n            persistNow()\n        }\n    }\n\n    func deleteMessage(_ message: ChatMessage) {\n        guard let convIndex = conversations.firstIndex(where: { $0.id == message.conversationId }) else { return }\n        for att in message.attachments {\n            attachmentManager.removeAttachment(att)\n        }\n        conversations[convIndex].messages.removeAll(where: { $0.id == message.id })\n        conversations[convIndex].updatedAt = Date()\n        persistNow()\n    }\n\n    func setFeedback(_ feedback: MessageFeedback, for message: ChatMessage) {\n        updateMessage(message.id, in: message.conversationId) { msg in\n            msg.feedback = (msg.feedback == feedback) ? nil : feedback\n        }\n        persistNow()\n    }\n\n    func editAndResendMessage(_ message: ChatMessage) {\n        guard let convIndex = conversations.firstIndex(where: { $0.id == message.conversationId }),\n              let msgIndex = conversations[convIndex].messages.firstIndex(where: { $0.id == message.id }) else {\n            return\n        }\n        cancelGeneration(for: message.conversationId)\n        draftText = message.content\n        conversations[convIndex].messages.removeSubrange(msgIndex...)\n        conversations[convIndex].updatedAt = Date()\n        persistNow()\n    }\n\n    func updateWorkItem(_ item: WorkItem, title: String, body: String) {\n        guard let idx = workItems.firstIndex(where: { $0.id == item.id }) else { return }\n        workItems[idx].title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Untitled" : title\n        workItems[idx].body = body\n        workItems[idx].updatedAt = Date()\n        persistNow()\n    }\n\n    private func notifyTaskCompleted(title: String) {\n        let center = UNUserNotificationCenter.current()\n        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in\n            guard granted else { return }\n            let content = UNMutableNotificationContent()\n            content.title = "FABLE Task Completed"\n            content.body = title\n            content.sound = .default\n            let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)\n            center.add(req)\n        }\n    }\n\n    func copyMessage(_ message: ChatMessage) {\n        UIPasteboard.general.string = message.content\n    }\n\n    func submitInteractiveChoice(messageId: UUID, conversationId: UUID, option: String) {\n        updateMessage(messageId, in: conversationId) { msg in\n            msg.interactiveCard?.selectedOption = option\n            msg.interactiveCard?.isSubmitted = true\n        }\n        persistNow()\n        draftText = option\n        sendDraft()\n    }\n\n    // MARK: - Work Items\n\n    func addWorkItem(title: String, body: String, category: WorkItemCategory = .note, sourceConversationId: UUID? = nil) {\n        let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)\n        let cleanedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)\n        guard !cleanedTitle.isEmpty || !cleanedBody.isEmpty else { return }\n        let item = WorkItem(\n            title: cleanedTitle.isEmpty ? "Untitled Note" : cleanedTitle,\n            body: cleanedBody,\n            category: category,\n            sourceConversationId: sourceConversationId\n        )\n        workItems.insert(item, at: 0)\n        persistNow()\n    }\n\n    func deleteWorkItem(_ id: UUID) {\n        workItems.removeAll(where: { $0.id == id })\n        persistNow()\n    }\n\n    // MARK: - Internal AI Pipeline\n\n    private func dispatchAIRequest(for conversationId: UUID, triggeredBy userMessage: ChatMessage) {
+import Foundation
+import Combine
+import UIKit
+import LocalAuthentication
+import UserNotifications
+
+@MainActor
+final class ChatViewModel: ObservableObject {
+    @Published private(set) var conversations: [Conversation] = []
+    @Published var activeConversationId: UUID?
+    @Published private(set) var workItems: [WorkItem] = []
+
+    @Published var draftText: String = ""
+    @Published var pendingAttachments: [AttachmentItem] = []
+    @Published var selectedMode: ConversationMode = .chat
+    @Published var thinkHarderEnabled: Bool = false
+    @Published var searchQueryInChat: String = ""
+    @Published var sidebarSearchQuery: String = ""
+    @Published var bannerError: String?
+    @Published private(set) var activeRequestConversationIds: Set<UUID> = []
+    @Published private(set) var unlockedConversationIds: Set<UUID> = []
+    @Published var taskBrowserURL: URL?
+    @Published var showingTaskPiP: Bool = false
+
+    private let aiService: AIServiceProtocol
+    private let conversationStore: ConversationStoring
+    private let settingsStore: SettingsStore
+    private let networkMonitor: NetworkMonitoring
+    private let attachmentManager: AttachmentManager
+
+    private var activeTasks: [UUID: Task<Void, Never>] = [:]
+    private let persistenceQueue = DispatchQueue(label: "com.fableai.persistence", qos: .utility)
+    private var lastStreamUpdateAt: Date = .distantPast
+
+    init(
+        aiService: AIServiceProtocol,
+        conversationStore: ConversationStoring,
+        settingsStore: SettingsStore,
+        networkMonitor: NetworkMonitoring,
+        attachmentManager: AttachmentManager
+    ) {
+        self.aiService = aiService
+        self.conversationStore = conversationStore
+        self.settingsStore = settingsStore
+        self.networkMonitor = networkMonitor
+        self.attachmentManager = attachmentManager
+        self.thinkHarderEnabled = settingsStore.settings.thinkHarderDefault
+
+        restorePersistedState()
+    }
+
+    // MARK: - Computed Properties
+
+    var activeConversation: Conversation? {
+        guard let id = activeConversationId else { return nil }
+        return conversations.first(where: { $0.id == id })
+    }
+
+    var sortedConversations: [Conversation] {
+        let persistent = conversations.filter { !$0.isTemporary }
+        let query = sidebarSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered: [Conversation]
+        if query.isEmpty {
+            filtered = persistent
+        } else {
+            filtered = persistent.filter { conv in
+                conv.title.lowercased().contains(query) ||
+                conv.messages.contains(where: { $0.content.lowercased().contains(query) })
+            }
+        }
+        return filtered.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+    }
+
+    var isCurrentConversationLoading: Bool {
+        guard let id = activeConversationId else { return false }
+        return activeRequestConversationIds.contains(id)
+    }
+
+    var currentConversationMessages: [ChatMessage] {
+        guard let conv = activeConversation else { return [] }
+        let query = searchQueryInChat.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return conv.messages }
+        return conv.messages.filter { $0.content.lowercased().contains(query) }
+    }
+
+    var isActiveConversationLockedOut: Bool {
+        guard let conv = activeConversation else { return false }
+        return conv.isLocked && !unlockedConversationIds.contains(conv.id)
+    }
+
+    var greetingText: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let prefix: String
+        if hour < 12 { prefix = "Morning" }
+        else if hour < 17 { prefix = "Afternoon" }
+        else { prefix = "Evening" }
+
+        let name = settingsStore.settings.userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "\(prefix)!" : "\(prefix), \(name)!"
+    }
+
+    var homeStatusSummary: String {
+        if !networkMonitor.isOnline {
+            return "Offline · \(sortedConversations.count) saved chat\(sortedConversations.count == 1 ? "" : "s")"
+        }
+        if !settingsStore.hasAPIKeyConfigured {
+            return "Add Gemini API key in Settings"
+        }
+        let totalMessages = sortedConversations.reduce(0) { $0 + $1.messages.count }
+        return "\(settingsStore.settings.geminiModel) · \(sortedConversations.count) chat\(sortedConversations.count == 1 ? "" : "s") · \(totalMessages) msgs"
+    }
+
+    // MARK: - Persistence & Lifecycle
+
+    private func restorePersistedState() {
+        let loaded = conversationStore.loadState()
+        self.conversations = loaded.conversations
+        self.workItems = loaded.workItems
+        if let savedActiveId = loaded.activeConversationId,
+           loaded.conversations.contains(where: { $0.id == savedActiveId }) {
+            self.activeConversationId = savedActiveId
+            if let conv = activeConversation {
+                self.draftText = conv.draftText
+                self.selectedMode = conv.mode
+            }
+        }
+    }
+
+    func persistNow() {
+        saveActiveDraftToConversation()
+        let persistentConversations = conversations.filter { !$0.isTemporary }
+        let persistentActiveId = persistentConversations.contains(where: { $0.id == activeConversationId })
+            ? activeConversationId
+            : persistentConversations.first?.id
+        let workSnapshot = workItems
+        let store = conversationStore
+        persistenceQueue.async {
+            try? store.saveState(
+                conversations: persistentConversations,
+                workItems: workSnapshot,
+                activeConversationId: persistentActiveId
+            )
+        }
+    }
+
+    func cleanupOrphanedAttachments() {
+        var referenced = Set<String>()
+        for conv in conversations {
+            for msg in conv.messages {
+                for att in msg.attachments {
+                    referenced.insert(att.storedRelativePath)
+                }
+            }
+        }
+        for att in pendingAttachments {
+            referenced.insert(att.storedRelativePath)
+        }
+        for item in workItems {
+            if let path = item.attachmentRelativePath {
+                referenced.insert(path)
+            }
+        }
+        attachmentManager.cleanupOrphanedFiles(referencedPaths: referenced)
+    }
+
+    // MARK: - Conversation Management
+
+    @discardableResult
+    func createNewConversation(mode: ConversationMode? = nil, temporary: Bool = false) -> Conversation {
+        saveActiveDraftToConversation()
+        let conv = Conversation(
+            title: temporary ? "Temporary Chat" : "New Chat",
+            isTemporary: temporary,
+            mode: mode ?? selectedMode
+        )
+        conversations.insert(conv, at: 0)
+        activeConversationId = conv.id
+        draftText = ""
+        pendingAttachments = []
+        searchQueryInChat = ""
+        bannerError = nil
+        if !temporary {
+            persistNow()
+        }
+        return conv
+    }
+
+    func selectConversation(_ id: UUID) {
+        guard id != activeConversationId else { return }
+        saveActiveDraftToConversation()
+        activeConversationId = id
+        searchQueryInChat = ""
+        bannerError = nil
+        if let conv = activeConversation {
+            draftText = conv.draftText
+            selectedMode = conv.mode
+        }
+        persistNow()
+    }
+
+    func renameActiveConversation(to newTitle: String) {
+        let cleaned = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, let index = activeConversationIndex else { return }
+        conversations[index].title = String(cleaned.prefix(80))
+        conversations[index].updatedAt = Date()
+        persistNow()
+    }
+
+    func togglePinActiveConversation() {
+        guard let index = activeConversationIndex else { return }
+        conversations[index].isPinned.toggle()
+        conversations[index].updatedAt = Date()
+        persistNow()
+    }
+
+    func toggleLockActiveConversation() {
+        guard let index = activeConversationIndex else { return }
+        let convId = conversations[index].id
+        conversations[index].isLocked.toggle()
+        if conversations[index].isLocked {
+            unlockedConversationIds.remove(convId)
+        } else {
+            unlockedConversationIds.insert(convId)
+        }
+        persistNow()
+    }
+
+    func unlockActiveConversation() {
+        guard let conv = activeConversation else { return }
+        let context = LAContext()
+        var error: NSError?
+        if context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) {
+            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock '\(conv.title)'") { [weak self] success, _ in
+                Task { @MainActor in
+                    if success {
+                        self?.unlockedConversationIds.insert(conv.id)
+                    } else {
+                        self?.bannerError = "Authentication cancelled. Conversation remains locked."
+                    }
+                }
+            }
+        } else {
+            unlockedConversationIds.insert(conv.id)
+        }
+    }
+
+    func clearActiveConversationHistory() {
+        guard let index = activeConversationIndex else { return }
+        let convId = conversations[index].id
+        cancelGeneration(for: convId)
+        for msg in conversations[index].messages {
+            for att in msg.attachments {
+                attachmentManager.removeAttachment(att)
+            }
+        }
+        conversations[index].messages = []
+        conversations[index].updatedAt = Date()
+        persistNow()
+    }
+
+    func deleteConversation(_ id: UUID) {
+        cancelGeneration(for: id)
+        if let index = conversations.firstIndex(where: { $0.id == id }) {
+            let removed = conversations.remove(at: index)
+            for msg in removed.messages {
+                for att in msg.attachments {
+                    attachmentManager.removeAttachment(att)
+                }
+            }
+        }
+        if activeConversationId == id {
+            activeConversationId = conversations.first?.id
+            draftText = activeConversation?.draftText ?? ""
+        }
+        persistNow()
+    }
+
+    func deleteAllData() {
+        for id in activeTasks.keys {
+            cancelGeneration(for: id)
+        }
+        conversations = []
+        workItems = []
+        activeConversationId = nil
+        draftText = ""
+        pendingAttachments = []
+        attachmentManager.removeAllAttachments()
+        try? conversationStore.clearAll()
+    }
+
+    // MARK: - Attachments
+
+    func attachImage(_ image: UIImage) {
+        bannerError = nil
+        do {
+            let item = try attachmentManager.storeImage(image)
+            pendingAttachments.append(item)
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
+    func attachDocuments(from urls: [URL]) {
+        bannerError = nil
+        for url in urls {
+            do {
+                let item = try attachmentManager.importDocument(from: url)
+                pendingAttachments.append(item)
+            } catch {
+                bannerError = error.localizedDescription
+            }
+        }
+    }
+
+    func removePendingAttachment(_ item: AttachmentItem) {
+        pendingAttachments.removeAll(where: { $0.id == item.id })
+        attachmentManager.removeAttachment(item)
+    }
+
+    func fileURL(for attachment: AttachmentItem) -> URL {
+        attachmentManager.fileURL(for: attachment)
+    }
+
+    // MARK: - Sending, Streaming, Retry, Cancellation
+
+    func sendNewConversationFromHome() {
+        let textToKeep = draftText
+        let attachmentsToKeep = pendingAttachments
+        createNewConversation(mode: selectedMode)
+        draftText = textToKeep
+        pendingAttachments = attachmentsToKeep
+        sendDraft()
+    }
+
+    func sendDraft() {
+        let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || !pendingAttachments.isEmpty else { return }
+
+        let conversationId: UUID
+        if let existing = activeConversationId, conversations.contains(where: { $0.id == existing }) {
+            conversationId = existing
+        } else {
+            let created = createNewConversation(mode: selectedMode)
+            conversationId = created.id
+        }
+
+        guard !activeRequestConversationIds.contains(conversationId) else {
+            bannerError = AIServiceError.duplicateRequest.localizedDescription
+            return
+        }
+
+        let attachmentsToSend = pendingAttachments
+        let messageText = trimmed.isEmpty ? "Attached \(attachmentsToSend.count) file(s)" : trimmed
+
+        draftText = ""
+        pendingAttachments = []
+        bannerError = nil
+
+        let userMessage = ChatMessage(
+            conversationId: conversationId,
+            role: .user,
+            content: messageText,
+            status: networkMonitor.isOnline ? .completed : .queued,
+            attachments: attachmentsToSend
+        )
+
+        appendMessage(userMessage, to: conversationId)
+        if !networkMonitor.isOnline {
+            autoTitleIfNeeded(conversationId: conversationId, firstPrompt: messageText)
+        }
+        persistNow()
+
+        guard networkMonitor.isOnline else {
+            bannerError = AIServiceError.offline.localizedDescription
+            return
+        }
+
+        dispatchAIRequest(for: conversationId, triggeredBy: userMessage)
+    }
+
+    func retryMessage(_ message: ChatMessage) {
+        let convId = message.conversationId
+        guard !activeRequestConversationIds.contains(convId) else { return }
+        guard networkMonitor.isOnline else {
+            bannerError = AIServiceError.offline.localizedDescription
+            return
+        }
+        bannerError = nil
+
+        if message.role == .user {
+            updateMessage(message.id, in: convId) { msg in
+                msg.status = .completed
+                msg.errorMessage = nil
+            }
+            dispatchAIRequest(for: convId, triggeredBy: message)
+        } else if let convIndex = conversations.firstIndex(where: { $0.id == convId }),
+                  let msgIndex = conversations[convIndex].messages.firstIndex(where: { $0.id == message.id }) {
+            let precedingUser = conversations[convIndex].messages[..<msgIndex].last(where: { $0.role == .user })
+            conversations[convIndex].messages.remove(at: msgIndex)
+            persistNow()
+            if let userMsg = precedingUser {
+                dispatchAIRequest(for: convId, triggeredBy: userMsg)
+            }
+        }
+    }
+
+    func cancelActiveGeneration() {
+        guard let convId = activeConversationId else { return }
+        cancelGeneration(for: convId)
+    }
+
+    func cancelGeneration(for conversationId: UUID) {
+        activeTasks[conversationId]?.cancel()
+        activeTasks[conversationId] = nil
+        activeRequestConversationIds.remove(conversationId)
+
+        if let convIndex = conversations.firstIndex(where: { $0.id == conversationId }),
+           let lastIdx = conversations[convIndex].messages.indices.last,
+           conversations[convIndex].messages[lastIdx].role == .assistant,
+           conversations[convIndex].messages[lastIdx].status.isInFlight {
+            conversations[convIndex].messages[lastIdx].status = .cancelled
+            conversations[convIndex].messages[lastIdx].errorMessage = "Generation cancelled."
+            persistNow()
+        }
+    }
+
+    func deleteMessage(_ message: ChatMessage) {
+        guard let convIndex = conversations.firstIndex(where: { $0.id == message.conversationId }) else { return }
+        for att in message.attachments {
+            attachmentManager.removeAttachment(att)
+        }
+        conversations[convIndex].messages.removeAll(where: { $0.id == message.id })
+        conversations[convIndex].updatedAt = Date()
+        persistNow()
+    }
+
+    func setFeedback(_ feedback: MessageFeedback, for message: ChatMessage) {
+        updateMessage(message.id, in: message.conversationId) { msg in
+            msg.feedback = (msg.feedback == feedback) ? nil : feedback
+        }
+        persistNow()
+    }
+
+    func editAndResendMessage(_ message: ChatMessage) {
+        guard let convIndex = conversations.firstIndex(where: { $0.id == message.conversationId }),
+              let msgIndex = conversations[convIndex].messages.firstIndex(where: { $0.id == message.id }) else {
+            return
+        }
+        cancelGeneration(for: message.conversationId)
+        draftText = message.content
+        conversations[convIndex].messages.removeSubrange(msgIndex...)
+        conversations[convIndex].updatedAt = Date()
+        persistNow()
+    }
+
+    func updateWorkItem(_ item: WorkItem, title: String, body: String) {
+        guard let idx = workItems.firstIndex(where: { $0.id == item.id }) else { return }
+        workItems[idx].title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Untitled" : title
+        workItems[idx].body = body
+        workItems[idx].updatedAt = Date()
+        persistNow()
+    }
+
+    private func notifyTaskCompleted(title: String) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "FABLE Task Completed"
+            content.body = title
+            content.sound = .default
+            let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            center.add(req)
+        }
+    }
+
+    func copyMessage(_ message: ChatMessage) {
+        UIPasteboard.general.string = message.content
+    }
+
+    func submitInteractiveChoice(messageId: UUID, conversationId: UUID, option: String) {
+        updateMessage(messageId, in: conversationId) { msg in
+            msg.interactiveCard?.selectedOption = option
+            msg.interactiveCard?.isSubmitted = true
+        }
+        persistNow()
+        draftText = option
+        sendDraft()
+    }
+
+    // MARK: - Work Items
+
+    func addWorkItem(title: String, body: String, category: WorkItemCategory = .note, sourceConversationId: UUID? = nil) {
+        let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedTitle.isEmpty || !cleanedBody.isEmpty else { return }
+        let item = WorkItem(
+            title: cleanedTitle.isEmpty ? "Untitled Note" : cleanedTitle,
+            body: cleanedBody,
+            category: category,
+            sourceConversationId: sourceConversationId
+        )
+        workItems.insert(item, at: 0)
+        persistNow()
+    }
+
+    func deleteWorkItem(_ id: UUID) {
+        workItems.removeAll(where: { $0.id == id })
+        persistNow()
+    }
+
+    // MARK: - Internal AI Pipeline
+
+    private func dispatchAIRequest(for conversationId: UUID, triggeredBy userMessage: ChatMessage) {
         let requestStartedAt = Date()
         var initialSteps: [ActivityLogStep] = []
 
@@ -51,7 +567,6 @@ import Foundation\nimport Combine\nimport UIKit\nimport LocalAuthentication\nimp
         let lowerPrompt = userMessage.content.lowercased()
         let promptWithContext = buildAugmentedPrompt(from: userMessage)
         let history = buildHistory(for: conversationId, excludingIds: [userMessage.id, assistantMessage.id])
-
         let isStructuredRequest = lowerPrompt.contains("quiz") || lowerPrompt.contains("mcq") || lowerPrompt.contains("chart") || lowerPrompt.contains("graph") || lowerPrompt.contains("document")
         let options = AIRequestOptions(
             apiKey: settingsStore.geminiAPIKey,
@@ -293,8 +808,7 @@ import Foundation\nimport Combine\nimport UIKit\nimport LocalAuthentication\nimp
 
         let custom = settingsStore.settings.customInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty {
-            parts.append("User custom instructions:
-\(custom)")
+            parts.append("User custom instructions:\n\(custom)")
         }
 
         for skill in FableSkill.catalog where settingsStore.settings.enabledSkillIds.contains(skill.id) {
@@ -312,9 +826,7 @@ import Foundation\nimport Combine\nimport UIKit\nimport LocalAuthentication\nimp
             parts.append("Configured MCP connectors: \(connList).")
         }
 
-        return parts.joined(separator: "
-
-")
+        return parts.joined(separator: "\n\n")
     }
 
     private func loadImageParts(from attachments: [AttachmentItem]) -> [AIImagePart] {
@@ -343,22 +855,16 @@ import Foundation\nimport Combine\nimport UIKit\nimport LocalAuthentication\nimp
         var content = message.content
         let lower = content.lowercased()
         if lower.contains("quiz") || lower.contains("mcq") || lower.contains("multiple choice") {
-            content += "
-
-[System hint: Format the quiz question using [FABLE_CHOICES: {\"prompt\":\"Question?\",\"options\":[\"Option A\",\"Option B\",\"Option C\",\"Option D\"]}] so the native quiz card appears.]"
+            content += "\n\n[System hint: Format the quiz question using [FABLE_CHOICES: {\"prompt\":\"Question?\",\"options\":[\"Option A\",\"Option B\",\"Option C\",\"Option D\"]}] so the native quiz card appears.]"
         }
         sections.append(content)
 
         for att in message.attachments {
             if let extracted = att.extractedText, !extracted.isEmpty {
-                sections.append("
---- Attached Document: \(att.fileName) ---
-\(extracted)
---- End Document ---")
+                sections.append("\n--- Attached Document: \(att.fileName) ---\n\(extracted)\n--- End Document ---")
             }
         }
-        return sections.joined(separator: "
-")
+        return sections.joined(separator: "\n")
     }
 
     private func buildHistory(for conversationId: UUID, excludingIds: Set<UUID>) -> [AIHistoryMessage] {
@@ -609,10 +1115,7 @@ import Foundation\nimport Combine\nimport UIKit\nimport LocalAuthentication\nimp
         assistantReply: String,
         options: AIRequestOptions
     ) {
-        let titlePrompt = "Summarize this exchange into a short 2 to 5 word chat title. Return ONLY the title with no quotes or trailing punctuation.
-
-User: \(String(userPrompt.prefix(200)))
-Assistant: \(String(assistantReply.prefix(250)))"
+        let titlePrompt = "Summarize this exchange into a short 2 to 5 word chat title. Return ONLY the title with no quotes or trailing punctuation.\n\nUser: \(String(userPrompt.prefix(200)))\nAssistant: \(String(assistantReply.prefix(250)))"
         let titleOptions = AIRequestOptions(
             apiKey: options.apiKey,
             providerKind: options.providerKind,
