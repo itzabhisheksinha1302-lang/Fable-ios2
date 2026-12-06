@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 enum MascotAccessory: String, Codable, Equatable {
     case beret
@@ -194,6 +195,15 @@ struct MascotActionCard: Codable, Equatable {
     }
 }
 
+
+struct ScheduledMascotReminder: Identifiable, Codable, Equatable {
+    let id: UUID
+    let mascotId: String
+    let message: String
+    let fireDate: Date
+    var delivered: Bool
+}
+
 struct MascotMessage: Identifiable, Codable, Equatable {
     let id: UUID
     let mascotId: String
@@ -226,10 +236,12 @@ final class MascotChatStore: ObservableObject {
     @Published private(set) var isSending: Bool = false
     @Published private(set) var groups: [MascotGroup] = []
     @Published private(set) var memoriesByMascot: [String: [String]] = [:]
+    @Published private(set) var scheduledReminders: [ScheduledMascotReminder] = []
 
     private let storageURL: URL
     private let groupsStorageURL: URL
     private let memoriesStorageURL: URL
+    private let remindersStorageURL: URL
 
     init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -239,6 +251,12 @@ final class MascotChatStore: ObservableObject {
         self.storageURL = dir.appendingPathComponent("fable_mascot_chats.json")
         self.groupsStorageURL = dir.appendingPathComponent("fable_mascot_groups.json")
         self.memoriesStorageURL = dir.appendingPathComponent("fable_mascot_memories.json")
+        self.remindersStorageURL = dir.appendingPathComponent("fable_mascot_reminders.json")
+
+        if let rData = try? Data(contentsOf: remindersStorageURL),
+           let decodedReminders = try? JSONDecoder().decode([ScheduledMascotReminder].self, from: rData) {
+            self.scheduledReminders = decodedReminders
+        }
 
         if let mData = try? Data(contentsOf: memoriesStorageURL),
            let decodedMemories = try? JSONDecoder().decode([String: [String]].self, from: mData) {
@@ -277,7 +295,7 @@ final class MascotChatStore: ObservableObject {
             apiKey: settingsStore.geminiAPIKey,
             providerKind: settingsStore.settings.providerKind,
             customBaseURL: settingsStore.settings.customBaseURL,
-            enableGoogleSearch: false,
+            enableGoogleSearch: true,
             modelName: settingsStore.settings.geminiModel,
             systemInstruction: self.systemPromptWithPrivateMemory(for: mascot),
             contextWindowLimit: 4,
@@ -287,7 +305,7 @@ final class MascotChatStore: ObservableObject {
         )
         do {
             let reply = try await aiService.sendMessage(
-                prompt: "Send a short, cute, proactive 1-sentence message to check in on \(settingsStore.settings.userName.isEmpty ? "the user" : settingsStore.settings.userName).",
+                prompt: "Check in on what the user was just doing in your personal DM & private memory. Send a cute, warm 1-sentence follow-up message to \(settingsStore.settings.userName.isEmpty ? "them" : settingsStore.settings.userName).",
                 images: [],
                 history: [],
                 options: options,
@@ -313,6 +331,7 @@ final class MascotChatStore: ObservableObject {
 
         let userMsg = MascotMessage(mascotId: mascot.id, isUser: true, text: trimmed)
         recordPrivateMemory(for: mascot.id, note: String(trimmed.prefix(140)))
+        parseAndScheduleReminderIfNeeded(from: trimmed, for: mascot)
         messagesByMascot[mascot.id, default: []].append(userMsg)
         unreadMascotIds.remove(mascot.id)
         persist()
@@ -327,7 +346,7 @@ final class MascotChatStore: ObservableObject {
             apiKey: settingsStore.geminiAPIKey,
             providerKind: settingsStore.settings.providerKind,
             customBaseURL: settingsStore.settings.customBaseURL,
-            enableGoogleSearch: false,
+            enableGoogleSearch: true,
             modelName: settingsStore.settings.geminiModel,
             systemInstruction: self.systemPromptWithPrivateMemory(for: mascot),
             contextWindowLimit: 10,
@@ -439,7 +458,7 @@ final class MascotChatStore: ObservableObject {
                     apiKey: settingsStore.geminiAPIKey,
                     providerKind: settingsStore.settings.providerKind,
                     customBaseURL: settingsStore.settings.customBaseURL,
-                    enableGoogleSearch: false,
+                    enableGoogleSearch: true,
                     modelName: settingsStore.settings.geminiModel,
                     systemInstruction: sys,
                     contextWindowLimit: 6,
@@ -565,11 +584,199 @@ final class MascotChatStore: ObservableObject {
         return (trimmed, nil)
     }
 
+
+    func deliverDueReminders() {
+        let now = Date()
+        var changed = false
+        for idx in scheduledReminders.indices {
+            if !scheduledReminders[idx].delivered && scheduledReminders[idx].fireDate <= now {
+                scheduledReminders[idx].delivered = true
+                let r = scheduledReminders[idx]
+                let msg = MascotMessage(
+                    mascotId: r.mascotId,
+                    isUser: false,
+                    text: "Hey! Reminder you asked for: \(r.message)"
+                )
+                messagesByMascot[r.mascotId, default: []].append(msg)
+                unreadMascotIds.insert(r.mascotId)
+                changed = true
+            }
+        }
+        if changed {
+            persist()
+            persistReminders()
+        }
+    }
+
+    private func parseAndScheduleReminderIfNeeded(from text: String, for mascot: FableMascotProfile) {
+        let lower = text.lowercased()
+        guard lower.contains("remind") || lower.contains("ping me") || lower.contains("message me at") else { return }
+
+        var fireDate: Date?
+        let now = Date()
+        let cal = Calendar.current
+
+        // Match "at 8:47 pm", "at 8:47pm", "8:47 pm", "at 8 pm"
+        let pattern = #"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b"#
+        if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+           let match = regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)),
+           let hrRange = Range(match.range(at: 1), in: lower),
+           let ampmRange = Range(match.range(at: 3), in: lower),
+           var hour = Int(lower[hrRange]) {
+            let min: Int
+            if let minRange = Range(match.range(at: 2), in: lower), let m = Int(lower[minRange]) {
+                min = m
+            } else {
+                min = 0
+            }
+            let ampm = String(lower[ampmRange]).lowercased()
+            if ampm == "pm" && hour < 12 { hour += 12 }
+            if ampm == "am" && hour == 12 { hour = 0 }
+
+            var comps = cal.dateComponents([.year, .month, .day], from: now)
+            comps.hour = hour
+            comps.minute = min
+            comps.second = 0
+            if var candidate = cal.date(from: comps) {
+                if candidate <= now {
+                    candidate = cal.date(byAdding: .day, value: 1, to: candidate) ?? candidate
+                }
+                fireDate = candidate
+            }
+        }
+
+        // Fallback: "in X minutes" or "in X hours"
+        if fireDate == nil {
+            let relPattern = #"\bin\s+(\d+)\s*(min|minute|minutes|hr|hour|hours)\b"#
+            if let regex = try? NSRegularExpression(pattern: relPattern, options: .caseInsensitive),
+               let match = regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)),
+               let numRange = Range(match.range(at: 1), in: lower),
+               let unitRange = Range(match.range(at: 2), in: lower),
+               let val = Int(lower[numRange]) {
+                let unit = String(lower[unitRange])
+                let seconds = unit.hasPrefix("h") ? TimeInterval(val * 3600) : TimeInterval(val * 60)
+                fireDate = now.addingTimeInterval(seconds)
+            }
+        }
+
+        guard let targetDate = fireDate else { return }
+        let reminderId = UUID()
+        let item = ScheduledMascotReminder(
+            id: reminderId,
+            mascotId: mascot.id,
+            message: text,
+            fireDate: targetDate,
+            delivered: false
+        )
+        scheduledReminders.append(item)
+        persistReminders()
+
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = mascot.name
+            content.body = "Hey! Reminder: \(text)"
+            content.sound = .default
+
+            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: targetDate)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+            let req = UNNotificationRequest(identifier: "mascot_reminder_\(reminderId.uuidString)", content: content, trigger: trigger)
+            center.add(req)
+        }
+    }
+
+    /// One mascot pings the group when bored, and 1-2 other mascots reply to cheer them up!
+    func triggerBoredGroupPing(
+        in groupId: UUID,
+        aiService: AIServiceProtocol,
+        settingsStore: SettingsStore
+    ) {
+        guard !isSending,
+              let group = groups.first(where: { $0.id == groupId }),
+              group.members.count >= 2 else { return }
+
+        let shuffled = group.members.shuffled()
+        let boredMascot = shuffled[0]
+        let cheerers = Array(shuffled.dropFirst().prefix(2))
+
+        isSending = true
+        Task { [weak self] in
+            guard let self else { return }
+            let boredLine: String
+            if settingsStore.hasAPIKeyConfigured {
+                let opts = AIRequestOptions(
+                    apiKey: settingsStore.geminiAPIKey,
+                    providerKind: settingsStore.settings.providerKind,
+                    customBaseURL: settingsStore.settings.customBaseURL,
+                    enableGoogleSearch: false,
+                    modelName: settingsStore.settings.geminiModel,
+                    systemInstruction: "\(boredMascot.personaPrompt)\nYou're feeling a bit bored in the group chat. Ping your mascot friends in 1 cute sentence!",
+                    contextWindowLimit: 4,
+                    timeoutSeconds: 20,
+                    preferStreaming: false,
+                    maxRetries: 0
+                )
+                boredLine = (try? await aiService.sendMessage(prompt: "Ping the group because you're bored:", images: [], history: [], options: opts, onEvent: { _ in }))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? "Feeling kinda bored right now... anyone around to hang out?"
+            } else {
+                boredLine = "Feeling kinda bored right now... anyone around to hang out?"
+            }
+
+            if let gIdx = self.groups.firstIndex(where: { $0.id == groupId }) {
+                self.groups[gIdx].messages.append(MascotGroupMessage(senderMascotId: boredMascot.id, text: boredLine))
+                self.groups[gIdx].updatedAt = Date()
+                self.persistGroups()
+            }
+
+            for friend in cheerers {
+                if settingsStore.hasAPIKeyConfigured {
+                    let opts = AIRequestOptions(
+                        apiKey: settingsStore.geminiAPIKey,
+                        providerKind: settingsStore.settings.providerKind,
+                        customBaseURL: settingsStore.settings.customBaseURL,
+                        enableGoogleSearch: false,
+                        modelName: settingsStore.settings.geminiModel,
+                        systemInstruction: "\(friend.personaPrompt)\nYour friend \(boredMascot.name) just pinged the group feeling bored. Reply directly to \(boredMascot.name) in 1-2 warm, playful sentences to cheer them up!",
+                        contextWindowLimit: 4,
+                        timeoutSeconds: 20,
+                        preferStreaming: false,
+                        maxRetries: 0
+                    )
+                    if let cheerReply = try? await aiService.sendMessage(prompt: "\(boredMascot.name) said: \(boredLine)\nCheer \(boredMascot.name) up:", images: [], history: [], options: opts, onEvent: { _ in }),
+                       let gIdx = self.groups.firstIndex(where: { $0.id == groupId }) {
+                        self.groups[gIdx].messages.append(MascotGroupMessage(senderMascotId: friend.id, text: cheerReply.trimmingCharacters(in: .whitespacesAndNewlines)))
+                        self.groups[gIdx].updatedAt = Date()
+                        self.persistGroups()
+                    }
+                } else if let gIdx = self.groups.firstIndex(where: { $0.id == groupId }) {
+                    self.groups[gIdx].messages.append(MascotGroupMessage(senderMascotId: friend.id, text: "Hey \(boredMascot.name)! Let's brainstorm something fun together!"))
+                    self.groups[gIdx].updatedAt = Date()
+                    self.persistGroups()
+                }
+            }
+            self.isSending = false
+        }
+    }
+
+    private func persistReminders() {
+        guard let data = try? JSONEncoder().encode(scheduledReminders) else { return }
+        try? data.write(to: remindersStorageURL, options: [.atomic])
+    }
+
     private func systemPromptWithPrivateMemory(for mascot: FableMascotProfile) -> String {
+        let museCapabilities = """
+        You are a full personal Muse-style AI agent for the user. You can take tasks off their plate:
+        - When the user asks to send an email, place an order, spend money, or confirm an action, append: [MUSE_APPROVAL: Action Title | Details & amount]
+        - When the user asks to fill out a form, create a permission slip, or generate a PDF/document, append: [MUSE_DOC: Document Title.pdf | Summary subtitle]
+        - When the user asks to track ticket prices, book reservations, or check a live webpage, append: [MUSE_BROWSER: Browser Title | Action status | https://www.google.com/search?q=query]
+        """
         let mems = memoriesByMascot[mascot.id] ?? []
-        guard !mems.isEmpty else { return mascot.personaPrompt }
+        if mems.isEmpty {
+            return "\(mascot.personaPrompt)\n\n\(museCapabilities)"
+        }
         let joined = mems.map { "- \($0)" }.joined(separator: "\n")
-        return "\(mascot.personaPrompt)\n\nYour private memory of conversations with this user (do not assume other mascots know this):\n\(joined)"
+        return "\(mascot.personaPrompt)\n\n\(museCapabilities)\n\nYour private memory of conversations with this user (do not assume other mascots know this):\n\(joined)"
     }
 
     private func persistMemories() {

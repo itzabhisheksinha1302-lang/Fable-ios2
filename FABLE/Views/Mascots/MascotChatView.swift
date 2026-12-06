@@ -17,6 +17,7 @@ struct MascotChatView: View {
     @State private var currentVerb: MascotVerb = MascotVerb.allCases.randomElement() ?? .playing
     @State private var typingPulse = false
     @State private var showingPlusMenu = false
+    @State private var pipBrowserURL: URL?
     @State private var showingStage = true
     @FocusState private var inputFocused: Bool
 
@@ -87,6 +88,22 @@ struct MascotChatView: View {
                     )
                     .ignoresSafeArea(edges: .top)
                 )
+
+            if let pipURL = pipBrowserURL {
+                HStack {
+                    Spacer()
+                    TaskBrowserPiPView(
+                        url: pipURL,
+                        isActive: mascotStore.isSending,
+                        onClose: {
+                            withAnimation(FableMotion.bouncy) { pipBrowserURL = nil }
+                        }
+                    )
+                }
+                .padding(.top, 84)
+                .padding(.trailing, 14)
+                .zIndex(7)
+            }
 
             // Floating `+` popover menu matching iOS 27 Messages screenshot
             if showingPlusMenu {
@@ -264,6 +281,18 @@ struct MascotChatView: View {
                 showingPlusMenu = false
                 withAnimation(FableMotion.bouncy) { showingStage = false }
                 mascotStore.appendDemoMuseCard(for: mascot, kind: .approval)
+            }
+
+            plusMenuRow(icon: "doc.richtext.fill", color: .red, title: "Document / PDF") {
+                showingPlusMenu = false
+                withAnimation(FableMotion.bouncy) { showingStage = false }
+                mascotStore.appendDemoMuseCard(for: mascot, kind: .document)
+            }
+
+            plusMenuRow(icon: "safari.fill", color: .teal, title: "Live Browser") {
+                showingPlusMenu = false
+                withAnimation(FableMotion.bouncy) { showingStage = false }
+                mascotStore.appendDemoMuseCard(for: mascot, kind: .browser)
             }
 
             plusMenuRow(icon: "brain.head.profile", color: .green, title: "Private Memory") {
@@ -525,7 +554,9 @@ struct MascotChatView: View {
 
                 if let raw = card.urlString, let url = URL(string: raw) {
                     Button {
-                        openURL(url)
+                        withAnimation(FableMotion.bouncy) {
+                            pipBrowserURL = url
+                        }
                     } label: {
                         Text("Open browser")
                             .font(.system(size: 13.5, weight: .semibold))
@@ -550,7 +581,6 @@ struct MascotChatView: View {
         FableHaptics.light()
         draft = ""
         inputFocused = false
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation(FableMotion.bouncy) {
             showingStage = false
         }

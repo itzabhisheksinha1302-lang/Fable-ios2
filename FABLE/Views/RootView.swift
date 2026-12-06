@@ -7,6 +7,7 @@ struct RootView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var viewModel: ChatViewModel
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var voiceService: VoiceInputService
 
     @State private var showFileImporter = false
     @State private var showImagePicker = false
@@ -341,6 +342,25 @@ struct RootView: View {
 
             HStack(spacing: 2) {
                 if router.currentScreen == .home {
+                    Button {
+                        FableHaptics.light()
+                        if voiceService.isListeningForWakeWord {
+                            voiceService.stopWakeWordListening()
+                        } else {
+                            voiceService.startWakeWordListening {
+                                withAnimation(FableMotion.bouncy) {
+                                    router.showingHeyFableOverlay = true
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: voiceService.isListeningForWakeWord ? "ear.fill" : "ear")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(voiceService.isListeningForWakeWord ? FablePalette.blue : .primary)
+                            .frame(width: 34, height: 40)
+                    }
+                    .accessibilityLabel("Toggle Hey Fable wake word")
+
                     Button {
                         viewModel.createNewConversation(temporary: true)
                         router.navigate(to: .chat)

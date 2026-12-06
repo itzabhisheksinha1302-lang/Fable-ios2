@@ -211,9 +211,15 @@ struct VoiceTalkView: View {
             }
         } else {
             liveTranscript = ""
-            voiceService.toggleRecording { transcript in
-                liveTranscript = transcript
-            }
+            voiceService.toggleRecording(
+                onTranscription: { transcript in
+                    liveTranscript = transcript
+                },
+                onAutoFinish: { spoken in
+                    liveTranscript = spoken
+                    sendVoicePrompt(spoken)
+                }
+            )
         }
     }
 
@@ -252,7 +258,7 @@ struct VoiceTalkView: View {
                                     let dist = unseen.distance(from: unseen.startIndex, to: r.upperBound)
                                     let sentence = String(unseen[..<r.upperBound]).trimmingCharacters(in: .whitespacesAndNewlines)
                                     if sentence.count >= 4 {
-                                        voiceService.enqueueSpeak(sentence)
+                                        voiceService.speakHuman(sentence, geminiAPIKey: settingsStore.resolvedHumanVoiceKey)
                                         spokenOffset += dist
                                     }
                                 }
@@ -267,7 +273,7 @@ struct VoiceTalkView: View {
                     if spokenOffset < finalReply.count {
                         let idx = finalReply.index(finalReply.startIndex, offsetBy: spokenOffset)
                         let rem = String(finalReply[idx...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !rem.isEmpty { voiceService.enqueueSpeak(rem) }
+                        if !rem.isEmpty { voiceService.speakHuman(rem, geminiAPIKey: settingsStore.resolvedHumanVoiceKey) }
                     }
                 }
             } catch {

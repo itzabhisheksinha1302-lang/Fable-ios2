@@ -34,7 +34,9 @@ struct FABLEApp: App {
                     container.router.navigate(to: .chat)
                 }
                 .onChange(of: scenePhase) { newPhase in
-                    if newPhase == .background || newPhase == .inactive {
+                    if newPhase == .active {
+                        container.mascotStore.deliverDueReminders()
+                    } else if newPhase == .background || newPhase == .inactive {
                         container.handleSceneBackground()
                     }
                 }

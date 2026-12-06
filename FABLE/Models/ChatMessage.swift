@@ -214,6 +214,7 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var chartData: FableChartData?
     var infoGroup: FableInfoGroup?
     var sources: [FableSourceBadge]
+    var webImageURLs: [String]? = nil
     var flowDiagram: FableFlowDiagram?
     var generatedImages: [AttachmentItem]
     var documentData: FableDocumentData?
@@ -236,6 +237,7 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         chartData: FableChartData? = nil,
         infoGroup: FableInfoGroup? = nil,
         sources: [FableSourceBadge] = [],
+        webImageURLs: [String]? = nil,
         flowDiagram: FableFlowDiagram? = nil,
         generatedImages: [AttachmentItem] = [],
         documentData: FableDocumentData? = nil,
@@ -257,6 +259,7 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         self.chartData = chartData
         self.infoGroup = infoGroup
         self.sources = sources
+        self.webImageURLs = webImageURLs
         self.flowDiagram = flowDiagram
         self.generatedImages = generatedImages
         self.documentData = documentData

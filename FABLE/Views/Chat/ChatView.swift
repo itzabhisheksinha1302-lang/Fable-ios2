@@ -326,6 +326,10 @@ struct ChatView: View {
                 FableImageSketchLoaderView()
             }
 
+            if let webURLs = message.webImageURLs, !webURLs.isEmpty {
+                FableWebImagesCollageView(urls: webURLs)
+            }
+
             if !message.content.isEmpty {
                 FableMarkdownView(
                     text: message.content,
@@ -616,6 +620,383 @@ struct ChatView: View {
             viewModel.deleteMessage(message)
         } label: {
             Label("Delete", systemImage: "trash")
+        }
+    }
+}
+
+/// Playable Snake mini-game on a 10x10 dotted matrix while generating images ("Sketching it out").
+private struct FableImageSketchLoaderView: View {
+    private enum Direction { case up, down, left, right }
+
+    @State private var snake: [(Int, Int)] = [(5, 5), (5, 4), (5, 3), (5, 2), (5, 1)]
+    @State private var food: (Int, Int) = (2, 1)
+    @State private var dir: Direction = .right
+    @State private var score: Int = 0
+    private let gridSize = 10
+    private let timer = Timer.publish(every: 0.24, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 12) {
+                ForEach(0..<gridSize, id: \.self) { r in
+                    HStack(spacing: 12) {
+                        ForEach(0..<gridSize, id: \.self) { c in
+                            let isHead = snake.first?.0 == r && snake.first?.1 == c
+                            let isBody = snake.dropFirst().contains(where: { $0.0 == r && $0.1 == c })
+                            let isFood = food.0 == r && food.1 == c
+
+                            ZStack {
+                                if isHead {
+                                    Circle()
+                                        .fill(FablePalette.blue)
+                                        .frame(width: 13, height: 13)
+                                        .overlay(
+                                            HStack(spacing: 2) {
+                                                Circle().fill(.white).frame(width: 2.2, height: 2.2)
+                                                Circle().fill(.white).frame(width: 2.2, height: 2.2)
+                                            }
+                                        )
+                                } else if isBody {
+                                    Circle()
+                                        .fill(FablePalette.blue.opacity(0.92))
+                                        .frame(width: 11, height: 11)
+                                } else if isFood {
+                                    Circle()
+                                        .fill(FablePalette.blue)
+                                        .frame(width: 12, height: 12)
+                                } else {
+                                    Circle()
+                                        .fill(Color.secondary.opacity(0.22))
+                                        .frame(width: 3.5, height: 3.5)
+                                }
+                            }
+                            .frame(width: 13, height: 13)
+                        }
+                    }
+                }
+            }
+            .padding(14)
+            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .gesture(
+                DragGesture(minimumDistance: 16)
+                    .onEnded { val in
+                        if abs(val.translation.width) > abs(val.translation.height) {
+                            if val.translation.width > 0 && dir != .left { dir = .right }
+                            else if val.translation.width < 0 && dir != .right { dir = .left }
+                        } else {
+                            if val.translation.height > 0 && dir != .up { dir = .down }
+                            else if val.translation.height < 0 && dir != .down { dir = .up }
+                        }
+                    }
+            )
+
+            Text("Swipe to play · Score \(score)")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.secondary)
+                .padding(.leading, 4)
+        }
+        .onReceive(timer) { _ in
+            stepSnake()
+        }
+    }
+
+    private func stepSnake() {
+        guard let head = snake.first else { return }
+        var next = head
+        switch dir {
+        case .up: next.0 = (head.0 - 1 + gridSize) % gridSize
+        case .down: next.0 = (head.0 + 1) % gridSize
+        case .left: next.1 = (head.1 - 1 + gridSize) % gridSize
+        case .right: next.1 = (head.1 + 1) % gridSize
+        }
+        snake.insert(next, at: 0)
+        if next.0 == food.0 && next.1 == food.1 {
+            score += 1
+            food = (Int.random(in: 0..<gridSize), Int.random(in: 0..<gridSize))
+        } else {
+            snake.removeLast()
+        }
+    }
+}
+
+/// Renders web research images as a 3-photo bento collage or 2-up strip matching Screenshot_20261206-183428.jpg.
+private struct FableWebImagesCollageView: View {
+    let urls: [String]
+
+    var body: some View {
+        if urls.count >= 3 {
+            HStack(spacing: 4) {
+                webTile(urls[0], width: 165, height: 150)
+                VStack(spacing: 4) {
+                    webTile(urls[1], width: 110, height: 73)
+                    webTile(urls[2], width: 110, height: 73)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            HStack(spacing: 6) {
+                ForEach(urls.prefix(2), id: \.self) { u in
+                    webTile(u, width: 140, height: 105)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+        }
+    }
+
+    private func webTile(_ raw: String, width: CGFloat, height: CGFloat) -> some View {
+        Group {
+            if let url = URL(string: raw) {
+                AsyncImage(url: url) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Color.primary.opacity(0.06)
+                    }
+                }
+            } else {
+                Color.primary.opacity(0.06)
+            }
+        }
+        .frame(width: width, height: height)
+        .clipped()
+    }
+}
+
+/// Interactive multi-question Quiz Card matching Screenshot_20261206-184434.jpg..184537.jpg.
+private struct FableQuizCardView: View {
+    let card: InteractiveChoiceCard
+    let onNextQuiz: () -> Void
+
+    @State private var currentIndex: Int = 0
+    @State private var selectedByQuestion: [Int: Int] = [:]
+    @State private var showHint: Bool = false
+    @State private var showSummary: Bool = false
+
+    private var questions: [QuizQuestionItem] { card.normalizedQuestions }
+    private var letters: [String] { ["A", "B", "C", "D", "E", "F"] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if showSummary {
+                summaryView
+            } else if currentIndex < questions.count {
+                questionView(questions[currentIndex])
+            }
+        }
+        .padding(18)
+        .fableGlass(radius: 26)
+    }
+
+    private func questionView(_ q: QuizQuestionItem) -> some View {
+        let picked = selectedByQuestion[currentIndex]
+        let isAnswered = picked != nil
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Button {
+                    if currentIndex > 0 {
+                        withAnimation(FableMotion.bouncy) { currentIndex -= 1; showHint = false }
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(currentIndex > 0 ? .primary : .secondary.opacity(0.4))
+                }
+                .disabled(currentIndex == 0)
+
+                if questions.count > 1 {
+                    Text("\(currentIndex + 1) of \(questions.count)")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+
+                Button {
+                    if currentIndex + 1 < questions.count {
+                        withAnimation(FableMotion.bouncy) { currentIndex += 1; showHint = false }
+                    }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(currentIndex + 1 < questions.count ? .primary : .secondary.opacity(0.4))
+                }
+                .disabled(currentIndex + 1 >= questions.count)
+
+                Spacer()
+
+                if let hint = q.hint, !hint.isEmpty {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { showHint.toggle() }
+                    } label: {
+                        Image(systemName: showHint ? "lightbulb.fill" : "lightbulb")
+                            .font(.system(size: 15))
+                            .foregroundColor(showHint ? .orange : .primary)
+                    }
+                }
+
+                Button {
+                    UIPasteboard.general.string = q.prompt
+                    FableHaptics.light()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 14))
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            Text(q.prompt)
+                .font(.system(size: 16.5, weight: .medium))
+                .foregroundColor(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if showHint, let hint = q.hint, !hint.isEmpty {
+                Text(hint)
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(q.options.enumerated()), id: \.offset) { idx, option in
+                    let isPicked = picked == idx
+                    let isCorrectOption = q.correctIndex == idx
+                    let showAsGreen = isAnswered && (isCorrectOption || (q.correctIndex == nil && isPicked))
+                    let showAsRed = isAnswered && isPicked && q.correctIndex != nil && !isCorrectOption
+
+                    Button {
+                        guard !isAnswered else { return }
+                        FableHaptics.light()
+                        withAnimation(FableMotion.bouncy) { selectedByQuestion[currentIndex] = idx }
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            let badgeColor: Color = showAsGreen ? .green : (showAsRed ? .red : .secondary.opacity(0.35))
+                            ZStack {
+                                if showAsGreen || showAsRed {
+                                    Circle().fill(badgeColor).frame(width: 28, height: 28)
+                                    Text(idx < letters.count ? letters[idx] : "\(idx + 1)")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundColor(.white)
+                                } else {
+                                    Circle().stroke(badgeColor, lineWidth: 1.2).frame(width: 28, height: 28)
+                                    Text(idx < letters.count ? letters[idx] : "\(idx + 1)")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundColor(.primary)
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(option)
+                                    .font(.system(size: 15.5, weight: (isPicked || showAsGreen) ? .medium : .regular))
+                                    .foregroundColor(isAnswered && !isPicked && !showAsGreen ? .secondary : .primary)
+                                    .multilineTextAlignment(.leading)
+
+                                if (showAsGreen || showAsRed), let exp = q.explanation, !exp.isEmpty {
+                                    Text(exp)
+                                        .font(.system(size: 13))
+                                        .foregroundColor(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isAnswered)
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button {
+                    FableHaptics.light()
+                    withAnimation(FableMotion.bouncy) {
+                        if currentIndex + 1 < questions.count {
+                            currentIndex += 1
+                            showHint = false
+                        } else {
+                            showSummary = true
+                        }
+                    }
+                } label: {
+                    Text(currentIndex + 1 < questions.count ? "Next" : "Results")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(isAnswered ? .primary : .secondary)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 8)
+                        .background(Capsule().stroke(Color.primary.opacity(isAnswered ? 0.25 : 0.12), lineWidth: 1))
+                }
+                .disabled(!isAnswered)
+            }
+        }
+    }
+
+    private var summaryView: some View {
+        let correctCount = questions.enumerated().filter { idx, q in
+            guard let picked = selectedByQuestion[idx] else { return false }
+            return q.correctIndex == nil || q.correctIndex == picked
+        }.count
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(card.title ?? "Quiz Results")
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundColor(.secondary)
+
+            Text("Nice work — you got \(correctCount) out of \(questions.count) correct.")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(.primary)
+
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(questions.enumerated()), id: \.offset) { idx, q in
+                    let picked = selectedByQuestion[idx]
+                    let isRight = picked != nil && (q.correctIndex == nil || q.correctIndex == picked)
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: isRight ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundColor(isRight ? .green : .red)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(q.prompt)
+                                .font(.system(size: 14.5, weight: .medium))
+                                .foregroundColor(.primary)
+                            if let exp = q.explanation, !exp.isEmpty {
+                                Text(exp)
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    FableHaptics.light()
+                    withAnimation(FableMotion.bouncy) {
+                        selectedByQuestion = [:]
+                        currentIndex = 0
+                        showHint = false
+                        showSummary = false
+                    }
+                } label: {
+                    Text("Try again")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(Capsule().stroke(Color.primary.opacity(0.18), lineWidth: 1))
+                }
+
+                Button {
+                    FableHaptics.light()
+                    onNextQuiz()
+                } label: {
+                    Text("Next quiz")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(Color.primary, in: Capsule())
+                }
+            }
+            .padding(.top, 4)
         }
     }
 }

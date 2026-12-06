@@ -563,10 +563,9 @@ final class ChatViewModel: ObservableObject {
                 self.showingTaskPiP = true
             }
         }
-        persistNow()
-
+        let assistantId = assistantMessage.id
+        let lowerPrompt = userMessage.content.lowercased()
         let promptWithContext = buildAugmentedPrompt(from: userMessage)
-        let imageParts = loadImageParts(from: userMessage.attachments)
         let history = buildHistory(for: conversationId, excludingIds: [userMessage.id, assistantMessage.id])
         let lowerPrompt = userMessage.content.lowercased()
         let isStructuredRequest = lowerPrompt.contains("quiz") || lowerPrompt.contains("mcq") || lowerPrompt.contains("chart") || lowerPrompt.contains("graph") || lowerPrompt.contains("document")
@@ -581,8 +580,6 @@ final class ChatViewModel: ObservableObject {
             timeoutSeconds: TimeInterval(settingsStore.settings.requestTimeoutSeconds),
             preferStreaming: settingsStore.settings.streamingEnabled
         )
-
-        let assistantId = assistantMessage.id
         let wantsImageGen = (
             lowerPrompt.contains("generate") || lowerPrompt.contains("create")
             || lowerPrompt.contains("draw") || lowerPrompt.contains("make")
@@ -595,6 +592,7 @@ final class ChatViewModel: ObservableObject {
 
         let task = Task { [weak self] in
             guard let self else { return }
+            let imageParts = self.loadImageParts(from: userMessage.attachments)
             do {
                 if wantsImageGen, let key = options.apiKey, !key.isEmpty {
                     self.updateMessage(assistantId, in: conversationId) { msg in
@@ -692,6 +690,21 @@ final class ChatViewModel: ObservableObject {
                         startedAt: finishedAt,
                         completedAt: finishedAt
                     ))
+                }
+                let wordCount = userMessage.content.split(separator: " ").count
+                if !isStructuredRequest && !wantsImageGen && (wordCount >= 2 || !mergedSources.isEmpty || self.selectedMode == .task) {
+                    Task { [weak self] in
+                        guard let self else { return }
+                        let urls = await Self.fetchWebImageURLs(for: userMessage.content)
+                        if !urls.isEmpty {
+                            await MainActor.run {
+                                self.updateMessage(assistantId, in: conversationId) { msg in
+                                    msg.webImageURLs = urls
+                                }
+                                self.persistNow()
+                            }
+                        }
+                    }
                 }
                 if self.conversations.first(where: { $0.id == conversationId })?.title == "New Chat" {
                     self.generateAIConversationTitle(
@@ -876,6 +889,41 @@ final class ChatViewModel: ObservableObject {
         let flowDiagram: FableFlowDiagram?
         let documentData: FableDocumentData?
         let followUps: [String]
+    }
+
+
+    static func fetchWebImageURLs(for query: String) async -> [String] {
+        let cleaned = query
+            .replacingOccurrences(of: "research", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "search", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "about", with: "", options: .caseInsensitive)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = cleaned.isEmpty ? query : cleaned
+        guard let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=\(encoded)&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=600&format=json") else {
+            return []
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.setValue("FABLE-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let queryObj = root["query"] as? [String: Any],
+              let pages = queryObj["pages"] as? [String: Any] else {
+            return []
+        }
+        var urls: [String] = []
+        for (_, val) in pages {
+            if let page = val as? [String: Any],
+               let thumb = page["thumbnail"] as? [String: Any],
+               let src = thumb["source"] as? String,
+               src.hasPrefix("https://") {
+                urls.append(src)
+                if urls.count >= 3 { break }
+            }
+        }
+        return urls
     }
 
     static func detectBentoWorkCategory(for prompt: String) -> WorkItemCategory? {

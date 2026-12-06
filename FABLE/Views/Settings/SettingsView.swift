@@ -12,6 +12,7 @@ struct SettingsView: View {
 
     @State private var showingKeyEditor = true
     @State private var apiKeyInput = ""
+    @State private var voiceKeyInput = ""
     @State private var userNameInput = ""
     @State private var keyFeedback: String?
     @State private var showingClearDataAlert = false
@@ -57,6 +58,7 @@ struct SettingsView: View {
         }
         .onAppear {
             apiKeyInput = settingsStore.geminiAPIKey ?? ""
+            voiceKeyInput = settingsStore.humanVoiceAPIKey ?? ""
             userNameInput = settingsStore.settings.userName
         }
         .alert("Delete all local data?", isPresented: $showingClearDataAlert) {
@@ -181,6 +183,26 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.menu)
             }
+
+                HStack(spacing: 8) {
+                    SecureField("ElevenLabs or Gemini Key for Human Voice", text: $voiceKeyInput)
+                        .font(.system(size: 13.5))
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                        .padding(.horizontal, 14)
+                        .frame(height: 42)
+                        .fableGlassCapsule()
+
+                    Button("Save") {
+                        settingsStore.saveHumanVoiceAPIKey(voiceKeyInput)
+                        FableHaptics.success()
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 42)
+                    .fablePrimaryPill()
+                }
 
             HStack(spacing: 10) {
                 Button {

@@ -49,13 +49,27 @@ struct MascotGroupChatView: View {
 
                 Spacer()
 
-                Button {
-                    FableHaptics.light()
-                    mascotStore.runTeamworkRound(
-                        in: groupId,
-                        aiService: container.aiClient,
-                        settingsStore: container.settingsStore
-                    )
+                Menu {
+                    Button {
+                        FableHaptics.light()
+                        mascotStore.triggerBoredGroupPing(
+                            in: groupId,
+                            aiService: container.aiClient,
+                            settingsStore: container.settingsStore
+                        )
+                    } label: {
+                        Label("Mascot Bored Ping (AI-to-AI)", systemImage: "bubble.left.and.bubble.right")
+                    }
+                    Button {
+                        FableHaptics.light()
+                        mascotStore.runTeamworkRound(
+                            in: groupId,
+                            aiService: container.aiClient,
+                            settingsStore: container.settingsStore
+                        )
+                    } label: {
+                        Label("Run Teamwork Round", systemImage: "sparkles")
+                    }
                 } label: {
                     Image(systemName: mascotStore.isSending ? "hourglass" : "sparkles")
                         .font(.system(size: 15, weight: .semibold))

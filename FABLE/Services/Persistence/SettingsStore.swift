@@ -36,6 +36,30 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    var humanVoiceAPIKey: String? {
+        keychain.read(forAccount: KeychainStore.humanVoiceKeyAccount)
+    }
+
+    var resolvedHumanVoiceKey: String? {
+        if let v = humanVoiceAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+            return v
+        }
+        if settings.providerKind == .gemini {
+            return geminiAPIKey
+        }
+        return nil
+    }
+
+    func saveHumanVoiceAPIKey(_ rawKey: String) {
+        let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            keychain.delete(forAccount: KeychainStore.humanVoiceKeyAccount)
+        } else {
+            keychain.save(trimmed, forAccount: KeychainStore.humanVoiceKeyAccount)
+        }
+        objectWillChange.send()
+    }
+
     var geminiAPIKey: String? {
         keychain.read(forAccount: KeychainStore.geminiAPIKeyAccount)
     }

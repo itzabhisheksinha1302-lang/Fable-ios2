@@ -133,7 +133,10 @@ struct HeyFableOverlayView: View {
             withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
                 orbPulse = true
             }
-            toggleListen()
+            voiceService.stopWakeWordListening()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                toggleListen()
+            }
         }
         .onDisappear {
             stopVoice()
@@ -149,9 +152,15 @@ struct HeyFableOverlayView: View {
                 sendHeyFable()
             }
         } else {
-            voiceService.toggleRecording { transcript in
-                promptText = transcript
-            }
+            voiceService.toggleRecording(
+                onTranscription: { transcript in
+                    promptText = transcript
+                },
+                onAutoFinish: { spoken in
+                    promptText = spoken
+                    sendHeyFable()
+                }
+            )
         }
     }
 
@@ -215,7 +224,7 @@ struct HeyFableOverlayView: View {
         if flushRemainder {
             let trimmed = unseen.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
-                voiceService.enqueueSpeak(trimmed)
+                voiceService.speakHuman(trimmed, geminiAPIKey: settingsStore.resolvedHumanVoiceKey)
                 spokenOffset = full.count
             }
             return
@@ -224,7 +233,7 @@ struct HeyFableOverlayView: View {
             let endOffset = unseen.distance(from: unseen.startIndex, to: punctRange.upperBound)
             let sentence = String(unseen[..<punctRange.upperBound]).trimmingCharacters(in: .whitespacesAndNewlines)
             if sentence.count >= 4 {
-                voiceService.enqueueSpeak(sentence)
+                voiceService.speakHuman(sentence, geminiAPIKey: settingsStore.resolvedHumanVoiceKey)
                 spokenOffset += endOffset
             }
         }
