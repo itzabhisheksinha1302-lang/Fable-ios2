@@ -57,25 +57,25 @@ jobs:
 
           composer = Path("FABLE/Views/Chat/ComposerView.swift")
           source = composer.read_text()
-          if "private var showingVoiceTalk" not in source and "private var showingVoiceTalk" not in source:
+          if "private var showingVoiceTalk" not in source:
               marker = "    @FocusState private var isInputFocused: Bool"
               if marker not in source:
                   raise SystemExit("ComposerView state insertion point not found")
-              source = source.replace(marker, "    @State private var showingVoiceTalk = false\\n" + marker, 1)
+              source = source.replace(marker, "    @State private var showingVoiceTalk = false\n" + marker, 1)
               composer.write_text(source)
 
           model = Path("FABLE/Models/WorkItem.swift")
           source = model.read_text()
           marker = '    case snippet = "Snippet"'
           if marker in source and "case outreach" not in source:
-              source = source.replace(marker, marker + '\\n    case outreach = "Outreach"\\n    case research = "Research"', 1)
+              source = source.replace(marker, marker + '\n    case outreach = "Outreach"\n    case research = "Research"', 1)
               model.write_text(source)
 
           work_view = Path("FABLE/Views/Work/WorkView.swift")
           source = work_view.read_text()
           marker = "        case .snippet: return .purple"
           if marker in source and "case .outreach:" not in source:
-              source = source.replace(marker, marker + "\\n        case .outreach: return .pink\\n        case .research: return .teal", 1)
+              source = source.replace(marker, marker + "\n        case .outreach: return .pink\n        case .research: return .teal", 1)
               work_view.write_text(source)
 
           print("Applied missing ComposerView state and work category cases")
