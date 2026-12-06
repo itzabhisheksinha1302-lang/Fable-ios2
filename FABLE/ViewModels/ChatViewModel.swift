@@ -567,7 +567,6 @@ final class ChatViewModel: ObservableObject {
         let lowerPrompt = userMessage.content.lowercased()
         let promptWithContext = buildAugmentedPrompt(from: userMessage)
         let history = buildHistory(for: conversationId, excludingIds: [userMessage.id, assistantMessage.id])
-        let lowerPrompt = userMessage.content.lowercased()
         let isStructuredRequest = lowerPrompt.contains("quiz") || lowerPrompt.contains("mcq") || lowerPrompt.contains("chart") || lowerPrompt.contains("graph") || lowerPrompt.contains("document")
         let options = AIRequestOptions(
             apiKey: settingsStore.geminiAPIKey,
@@ -692,7 +691,7 @@ final class ChatViewModel: ObservableObject {
                     ))
                 }
                 let wordCount = userMessage.content.split(separator: " ").count
-                if !isStructuredRequest && !wantsImageGen && (wordCount >= 2 || !mergedSources.isEmpty || self.selectedMode == .task) {
+                if !isStructuredRequest && !wantsImageGen && (wordCount >= 2 || !parsed.sources.isEmpty || self.selectedMode == .task) {
                     Task { [weak self] in
                         guard let self else { return }
                         let urls = await Self.fetchWebImageURLs(for: userMessage.content)
