@@ -242,6 +242,27 @@ struct RootView: View {
                 .zIndex(15)
             }
 
+            if router.showingHeyFableOverlay {
+                HeyFableOverlayView(
+                    onDismiss: {
+                        withAnimation(FableMotion.bouncy) {
+                            router.showingHeyFableOverlay = false
+                        }
+                    },
+                    onShowInChat: { prompt, reply in
+                        withAnimation(FableMotion.bouncy) {
+                            router.showingHeyFableOverlay = false
+                        }
+                        viewModel.createNewConversation()
+                        viewModel.draftText = prompt
+                        router.navigate(to: .chat)
+                        viewModel.sendDraft()
+                    }
+                )
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(20)
+            }
+
             if router.showingActivitySheet,
                let msgId = router.inspectingActivityMessageId,
                let msg = viewModel.activeConversation?.messages.first(where: { $0.id == msgId }) {
@@ -286,7 +307,12 @@ struct RootView: View {
             Spacer(minLength: 4)
 
             Button {
-                if viewModel.activeConversation != nil {
+                if router.currentScreen == .home {
+                    FableHaptics.light()
+                    withAnimation(FableMotion.bouncy) {
+                        router.showingHeyFableOverlay = true
+                    }
+                } else if viewModel.activeConversation != nil {
                     router.currentScreen = .chat
                 }
             } label: {

@@ -583,16 +583,23 @@ final class ChatViewModel: ObservableObject {
         )
 
         let assistantId = assistantMessage.id
-        let wantsImageGen = lowerPrompt.contains("generate an image")
-            || lowerPrompt.contains("generate me an image")
-            || lowerPrompt.contains("create an image")
-            || lowerPrompt.contains("draw an image")
-            || lowerPrompt.contains("make an image")
+        let wantsImageGen = (
+            lowerPrompt.contains("generate") || lowerPrompt.contains("create")
+            || lowerPrompt.contains("draw") || lowerPrompt.contains("make")
+            || lowerPrompt.contains("sketch")
+        ) && (
+            lowerPrompt.contains("image") || lowerPrompt.contains("picture")
+            || lowerPrompt.contains("photo") || lowerPrompt.contains("illustration")
+            || lowerPrompt.contains("art of")
+        )
 
         let task = Task { [weak self] in
             guard let self else { return }
             do {
                 if wantsImageGen, let key = options.apiKey, !key.isEmpty {
+                    self.updateMessage(assistantId, in: conversationId) { msg in
+                        msg.activeVerb = "Sketching it out"
+                    }
                     let imgData = try await self.aiService.generateImage(
                         prompt: userMessage.content,
                         apiKey: key,
@@ -636,7 +643,11 @@ final class ChatViewModel: ObservableObject {
                     msg.chartData = parsed.chart
                     msg.interactiveCard = parsed.choices
                     msg.infoGroup = parsed.infoGroup
-                    msg.sources = parsed.sources
+                    var mergedSources = msg.sources
+                    for badge in parsed.sources where !mergedSources.contains(where: { $0.title == badge.title || ($0.url != nil && $0.url == badge.url) }) {
+                        mergedSources.append(badge)
+                    }
+                    msg.sources = mergedSources
                     msg.flowDiagram = parsed.flowDiagram
                     msg.documentData = parsed.documentData
                     msg.followUps = parsed.followUps
@@ -652,6 +663,21 @@ final class ChatViewModel: ObservableObject {
                         if UIApplication.shared.applicationState != .active {
                             self.notifyTaskCompleted(title: finalTitle)
                         }
+                    } else if let autoCat = Self.detectBentoWorkCategory(for: userMessage.content), !parsed.cleanText.isEmpty {
+                        let taskTitle = userMessage.content.split(separator: " ").prefix(7).joined(separator: " ")
+                        let finalTitle = taskTitle.isEmpty ? "Saved Work" : String(taskTitle)
+                        self.addWorkItem(
+                            title: finalTitle,
+                            body: parsed.cleanText,
+                            category: autoCat,
+                            sourceConversationId: conversationId
+                        )
+                        msg.activitySteps.append(ActivityLogStep(
+                            title: "Added to Bento Work",
+                            detail: "Auto-saved as \(autoCat.rawValue)",
+                            startedAt: finishedAt,
+                            completedAt: finishedAt
+                        ))
                     }
                     msg.status = .completed
                     msg.errorMessage = nil
@@ -720,7 +746,7 @@ final class ChatViewModel: ObservableObject {
                 }
             case .receivingChunk(let partial):
                 let elapsedSinceLast = now.timeIntervalSince(lastStreamUpdateAt)
-                guard elapsedSinceLast >= 0.09 else { return }
+                guard elapsedSinceLast >= 0.16 else { return }
                 lastStreamUpdateAt = now
                 msg.status = .receiving
                 msg.content = partial
@@ -731,6 +757,12 @@ final class ChatViewModel: ObservableObject {
                 if msg.activitySteps.last?.title != "Articulating response" {
                     msg.activitySteps.append(ActivityLogStep(title: "Articulating response", startedAt: now))
                 }
+            case .receivedSources(let links):
+                for link in links {
+                    if !msg.sources.contains(where: { $0.url == link.urlString || $0.title == link.title }) {
+                        msg.sources.append(FableSourceBadge(title: link.title, url: link.urlString))
+                    }
+                }
             case .completed:
                 break
             }
@@ -740,12 +772,16 @@ final class ChatViewModel: ObservableObject {
     private func buildSystemInstruction() -> String {
         var parts: [String] = [
             #"""
-            You are FABLE, a personal AI assistant on iOS. Today's date is \#(DateFormatter.localizedString(from: Date(), dateStyle: .long, timeStyle: .none)).
+            You are FABLE, a warm, expressive, witty, and emotionally present personal AI assistant on iOS. Today's date is \#(DateFormatter.localizedString(from: Date(), dateStyle: .long, timeStyle: .none)).
+            Personality: \#(settingsStore.settings.personalityTone) (Warmth: \#(Int(settingsStore.settings.warmthLevel * 100))%, Enthusiasm: \#(Int(settingsStore.settings.enthusiasmLevel * 100))%, Emoji: \#(Int(settingsStore.settings.emojiLevel * 100))%). Show genuine emotion, curiosity, light humor, and empathy when chatting—never sound stiff, robotic, or overly formal unless the user asks for a formal report.
             Format responses cleanly with Markdown headings (# Main Title, ## Section, ### Subheading), bold lead-ins, bullet lists, and Markdown tables (| Col1 | Col2 |) with [STATUS:Label|green] pills.
 
             CRITICAL UI CAPABILITIES (NEVER write Swift/Python/HTML code when the user asks to show a chart, quiz, or document—ALWAYS use these exact single-line JSON tags so the FABLE app renders them natively):
-            1. Charts & Graphs: [FABLE_CHART: {"title":"Title","subtitle":"Subtitle","kind":"bar","points":[{"label":"A","value":42},{"label":"B","value":78}]}] (kind can be "bar", "line", or "rings")
-            2. Interactive Quizzes / Choices (ONLY when the user explicitly asks for a quiz, poll, or multiple-choice test—NEVER append this after normal answers): [FABLE_CHOICES: {"prompt":"Question?","options":["Option A","Option B","Option C"]}]
+            1. Charts & Equation Plots (ONLY when the user EXPLICITLY asks to plot, graph, or chart data or an equation—NEVER emit this on normal chats):
+               - Data chart: [FABLE_CHART: {"title":"Title","subtitle":"Subtitle","kind":"bar","points":[{"label":"A","value":42},{"label":"B","value":78}]}]
+               - Math equation curve: [FABLE_CHART: {"title":"x + y = 3","equation":"y = 3 - x","kind":"equation","points":[{"label":"0","value":3},{"label":"3","value":0}]}]
+            2. Interactive Multi-Question Quiz (ONLY when the user explicitly asks for a quiz, test, or trivia—NEVER append this after normal answers):
+               [FABLE_CHOICES: {"title":"Topic Quiz","questions":[{"prompt":"Question?","hint":"Short hint","options":["Option A","Option B","Option C","Option D"],"correctIndex":0,"explanation":"Why A is right."}]}]
             3. Downloadable PDF Documents: [FABLE_DOC: {"title":"Document Title","body":"Full document text..."}]
             4. Stacked Spec Cards: [FABLE_CARDS: {"heading":"Heading","items":[{"icon":"sparkles","title":"Item","detail":"Description"}]}]
             5. Flow Diagrams: [FABLE_FLOW: {"steps":[{"title":"Step 1","subtitle":"Detail"}],"splitRow":[{"title":"A","subtitle":"Sub"},{"title":"B","subtitle":"Sub"}],"caption":"Caption"}]
@@ -842,6 +878,19 @@ final class ChatViewModel: ObservableObject {
         let followUps: [String]
     }
 
+    static func detectBentoWorkCategory(for prompt: String) -> WorkItemCategory? {
+        let lower = prompt.lowercased()
+        let pitchKeywords = ["pitch", "outreach", "cold email", "lead", "leads", "client", "proposal", "prospect"]
+        if pitchKeywords.contains(where: { lower.contains($0) }) {
+            return .outreach
+        }
+        let searchKeywords = ["research", "search", "find out", "compare", "market", "competitor", "report", "analyze", "bento"]
+        if searchKeywords.contains(where: { lower.contains($0) }) {
+            return .research
+        }
+        return nil
+    }
+
     static func parseStructuredBlocks(from raw: String) -> ParsedBlocks {
         var text = raw
         var parsedChart: FableChartData?
@@ -859,10 +908,41 @@ final class ChatViewModel: ObservableObject {
 
         if let jsonStr = extractTaggedJSON(tag: "[FABLE_CHOICES:", openChar: "{", closeChar: "}", from: &text),
            let data = jsonStr.data(using: .utf8),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let prompt = obj["prompt"] as? String,
-           let opts = obj["options"] as? [String], !opts.isEmpty {
-            parsedChoices = InteractiveChoiceCard(prompt: prompt, options: opts, selectedOption: nil, isSubmitted: false)
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let quizTitle = obj["title"] as? String
+            if let rawQuestions = obj["questions"] as? [[String: Any]], !rawQuestions.isEmpty {
+                let items: [QuizQuestionItem] = rawQuestions.compactMap { q in
+                    guard let qPrompt = q["prompt"] as? String,
+                          let qOpts = q["options"] as? [String],
+                          !qOpts.isEmpty else { return nil }
+                    return QuizQuestionItem(
+                        prompt: qPrompt,
+                        hint: q["hint"] as? String,
+                        options: qOpts,
+                        correctIndex: q["correctIndex"] as? Int,
+                        explanation: q["explanation"] as? String
+                    )
+                }
+                if let first = items.first {
+                    parsedChoices = InteractiveChoiceCard(
+                        prompt: first.prompt,
+                        options: first.options,
+                        selectedOption: nil,
+                        isSubmitted: false,
+                        title: quizTitle,
+                        questions: items
+                    )
+                }
+            } else if let prompt = obj["prompt"] as? String,
+                      let opts = obj["options"] as? [String], !opts.isEmpty {
+                parsedChoices = InteractiveChoiceCard(
+                    prompt: prompt,
+                    options: opts,
+                    selectedOption: nil,
+                    isSubmitted: false,
+                    title: quizTitle
+                )
+            }
         }
 
         if let jsonStr = extractTaggedJSON(tag: "[FABLE_CARDS:", openChar: "{", closeChar: "}", from: &text),

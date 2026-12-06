@@ -17,6 +17,10 @@ struct FABLEApp: App {
                 .environmentObject(container.voiceService)
                 .environmentObject(container.mascotStore)
                 .onOpenURL { url in
+                    if url.host == "hey-fable" {
+                        container.router.showingHeyFableOverlay = true
+                        return
+                    }
                     handleDeepLink(url)
                 }
                 .onContinueUserActivity("com.fableai.app.ask") { _ in

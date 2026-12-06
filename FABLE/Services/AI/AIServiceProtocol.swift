@@ -56,10 +56,16 @@ enum AIServiceError: LocalizedError, Equatable {
     }
 }
 
+struct AISourceLink: Codable, Equatable, Hashable {
+    let title: String
+    let urlString: String
+}
+
 enum AILifecycleEvent: Equatable {
     case requestStarted
     case waitingForServer
     case receivingChunk(String)
+    case receivedSources([AISourceLink])
     case completed(String)
 }
 
@@ -101,6 +107,7 @@ struct AIRequestOptions: Equatable {
 }
 
 protocol AIServiceProtocol {
+    func fetchLiveModels(apiKey: String, providerKind: AIProviderKind, customBaseURL: String) async throws -> [String]
     func generateImage(prompt: String, apiKey: String, providerKind: AIProviderKind, timeoutSeconds: TimeInterval) async throws -> Data
 
     func sendMessage(

@@ -210,19 +210,14 @@ struct ChatView: View {
                         Color.clear
                             .frame(height: 1)
                             .id("BOTTOM_ANCHOR")
-                            .onAppear { showScrollToBottomButton = false }
-                            .onDisappear {
-                                if !viewModel.currentConversationMessages.isEmpty {
-                                    showScrollToBottomButton = true
-                                }
-                            }
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 64)
                     .padding(.bottom, 18)
                 }
-                .onChange(of: viewModel.currentConversationMessages.count) { _ in
-                    withAnimation(FableMotion.bouncy) {
+                .onChange(of: viewModel.currentConversationMessages.count) { newCount in
+                    guard newCount > 0 else { return }
+                    withAnimation(.easeOut(duration: 0.22)) {
                         proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
                     }
                 }
@@ -327,6 +322,10 @@ struct ChatView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Inspect request activity")
 
+            if message.status.isInFlight && message.activeVerb == "Sketching it out" {
+                FableImageSketchLoaderView()
+            }
+
             if !message.content.isEmpty {
                 FableMarkdownView(
                     text: message.content,
@@ -374,7 +373,10 @@ struct ChatView: View {
             }
 
             if let card = message.interactiveCard {
-                interactiveCardView(card, message: message)
+                FableQuizCardView(card: card) {
+                    viewModel.draftText = "Quiz me again with new questions on this topic"
+                    viewModel.sendDraft()
+                }
             }
 
             if !message.sources.isEmpty {
@@ -517,64 +519,7 @@ struct ChatView: View {
         .padding(.trailing, 12)
     }
 
-    private func interactiveCardView(_ card: InteractiveChoiceCard, message: ChatMessage) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(card.prompt)
-                .font(.system(size: 16, weight: .semibold))
 
-            ForEach(card.options, id: \.self) { option in
-                let currentPick = card.isSubmitted ? card.selectedOption : pendingQuizSelections[message.id]
-                let isSelected = currentPick == option
-                Button {
-                    guard !card.isSubmitted else { return }
-                    withAnimation(FableMotion.snappyBouncy) {
-                        pendingQuizSelections[message.id] = option
-                    }
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                            .foregroundColor(isSelected ? FablePalette.blue : .secondary)
-                        Text(option)
-                            .font(.system(size: 14.5, weight: .medium))
-                            .foregroundColor(.primary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    .background(
-                        isSelected ? FablePalette.blue.opacity(0.14) : Color.primary.opacity(0.06),
-                        in: Capsule()
-                    )
-                }
-                .buttonStyle(FablePressStyle())
-                .disabled(card.isSubmitted)
-            }
-
-            if !card.isSubmitted {
-                Button {
-                    if let choice = pendingQuizSelections[message.id] {
-                        viewModel.submitInteractiveChoice(
-                            messageId: message.id,
-                            conversationId: message.conversationId,
-                            option: choice
-                        )
-                    }
-                } label: {
-                    Text("Submit")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .fablePrimaryPill()
-                }
-                .buttonStyle(FablePressStyle())
-                .disabled(pendingQuizSelections[message.id] == nil)
-                .opacity(pendingQuizSelections[message.id] == nil ? 0.5 : 1.0)
-            }
-        }
-        .padding(16)
-        .fableGlass(radius: 26)
-    }
 
     private func attachmentsGrid(_ attachments: [AttachmentItem]) -> some View {
         HStack(spacing: 8) {

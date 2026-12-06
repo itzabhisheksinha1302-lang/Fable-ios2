@@ -24,6 +24,7 @@ final class AppRouter: ObservableObject {
     @Published var showingAttachmentPopover: Bool = false
     @Published var showingChatMenuPopover: Bool = false
     @Published var showingActivitySheet: Bool = false
+    @Published var showingHeyFableOverlay: Bool = false
     @Published var showingUploadedFilesSheet: Bool = false
     @Published var showingFindInChat: Bool = false
     @Published var showingRenameAlert: Bool = false

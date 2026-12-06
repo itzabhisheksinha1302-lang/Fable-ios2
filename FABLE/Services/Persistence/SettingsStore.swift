@@ -79,6 +79,26 @@ final class SettingsStore: ObservableObject {
         persist()
     }
 
+    func updatePersonalityTone(_ tone: String) {
+        settings.personalityTone = tone
+        persist()
+    }
+
+    func updateWarmthLevel(_ val: Double) {
+        settings.warmthLevel = val
+        persist()
+    }
+
+    func updateEnthusiasmLevel(_ val: Double) {
+        settings.enthusiasmLevel = val
+        persist()
+    }
+
+    func updateEmojiLevel(_ val: Double) {
+        settings.emojiLevel = val
+        persist()
+    }
+
     func updateCustomInstructions(_ text: String) {
         settings.customInstructions = String(text.prefix(2000))
         persist()

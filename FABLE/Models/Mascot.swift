@@ -21,6 +21,10 @@ enum MascotVerb: String, CaseIterable {
     case drawing = "Drawing..."
     case dreaming = "Dreaming..."
     case cheering = "Cheering..."
+    case loving = "Sending love..."
+    case workingOut = "Working out..."
+    case firedUp = "Fired up!"
+    case peeking = "Peeking..."
 }
 
 struct FableMascotProfile: Identifiable, Equatable {
@@ -405,10 +409,21 @@ final class MascotChatStore: ObservableObject {
         let members = group.members
         guard !members.isEmpty else { return }
 
+        let lastUserText = group.messages.last(where: { $0.senderMascotId == nil })?.text.lowercased() ?? ""
+        let mentioned = members.filter { lastUserText.contains($0.name.lowercased()) }
+        let selectedResponders: [FableMascotProfile]
+        if !mentioned.isEmpty {
+            selectedResponders = mentioned
+        } else {
+            let maxCount = min(members.count, 3)
+            let targetCount = Int.random(in: 1...max(1, maxCount))
+            selectedResponders = Array(members.shuffled().prefix(targetCount))
+        }
+
         isSending = true
         Task { [weak self] in
             guard let self else { return }
-            for mascot in members {
+            for mascot in selectedResponders {
                 guard let currentGroup = self.groups.first(where: { $0.id == groupId }) else { break }
                 let transcript = currentGroup.messages.suffix(12).map { msg -> String in
                     if let sid = msg.senderMascotId,

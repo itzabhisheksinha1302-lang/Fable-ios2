@@ -99,11 +99,45 @@ struct ActivityLogStep: Identifiable, Codable, Equatable {
     }
 }
 
+struct QuizQuestionItem: Codable, Equatable, Identifiable {
+    var id: String { prompt }
+    let prompt: String
+    let hint: String?
+    let options: [String]
+    let correctIndex: Int?
+    let explanation: String?
+}
+
 struct InteractiveChoiceCard: Codable, Equatable {
     let prompt: String
     let options: [String]
     var selectedOption: String?
     var isSubmitted: Bool
+    let title: String?
+    let questions: [QuizQuestionItem]?
+
+    init(
+        prompt: String,
+        options: [String],
+        selectedOption: String? = nil,
+        isSubmitted: Bool = false,
+        title: String? = nil,
+        questions: [QuizQuestionItem]? = nil
+    ) {
+        self.prompt = prompt
+        self.options = options
+        self.selectedOption = selectedOption
+        self.isSubmitted = isSubmitted
+        self.title = title
+        self.questions = questions
+    }
+
+    var normalizedQuestions: [QuizQuestionItem] {
+        if let q = questions, !q.isEmpty {
+            return q
+        }
+        return [QuizQuestionItem(prompt: prompt, hint: nil, options: options, correctIndex: nil, explanation: nil)]
+    }
 }
 
 struct ChartPoint: Codable, Equatable, Identifiable {
@@ -115,8 +149,17 @@ struct ChartPoint: Codable, Equatable, Identifiable {
 struct FableChartData: Codable, Equatable {
     let title: String
     let subtitle: String?
-    let kind: String // "bar" or "line"
+    let kind: String // "bar", "line", "rings", or "equation"
     let points: [ChartPoint]
+    let equation: String?
+
+    init(title: String, subtitle: String?, kind: String, points: [ChartPoint], equation: String? = nil) {
+        self.title = title
+        self.subtitle = subtitle
+        self.kind = kind
+        self.points = points
+        self.equation = equation
+    }
 }
 
 struct FableInfoCardItem: Codable, Equatable, Identifiable {

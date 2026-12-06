@@ -38,6 +38,8 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - com.fableai.app.outreach.refresh
           - com.fableai.app.outreach.processing
+        UIAppFonts:
+          - AnthropicSerifWebText.ttf
         NSUserActivityTypes:
           - com.fableai.app.ask
           - com.fableai.app.task

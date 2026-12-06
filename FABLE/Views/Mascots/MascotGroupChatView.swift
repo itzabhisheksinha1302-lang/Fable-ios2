@@ -172,7 +172,14 @@ struct MascotGroupChatView: View {
                         .foregroundColor(.primary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .background(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .fill(sender.primaryColor.opacity(0.15))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .stroke(sender.primaryColor.opacity(0.32), lineWidth: 1)
+                        )
                 }
                 Spacer(minLength: 42)
             }

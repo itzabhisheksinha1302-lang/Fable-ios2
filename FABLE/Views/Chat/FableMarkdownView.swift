@@ -11,6 +11,29 @@ struct FableMarkdownView: View {
         fontStyle == .serif ? .serif : .default
     }
 
+    private static let resolvedSerifFontName: String? = {
+        for family in UIFont.familyNames {
+            if family.localizedCaseInsensitiveContains("Anthropic") && family.localizedCaseInsensitiveContains("Serif") {
+                if let first = UIFont.fontNames(forFamilyName: family).first {
+                    return first
+                }
+            }
+        }
+        let candidates = ["AnthropicSerifWebText-Regular", "AnthropicSerifWebText", "Anthropic Serif Web Text"]
+        for name in candidates where UIFont(name: name, size: 15) != nil {
+            return name
+        }
+        return nil
+    }()
+
+    private func responseFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        if fontStyle == .serif, let customName = Self.resolvedSerifFontName {
+            return Font.custom(customName, size: size).weight(weight)
+        }
+        return responseFont(size: size, weight: weight)
+    }
+
+
     private enum Block {
         case line(String)
         case divider
@@ -210,7 +233,7 @@ struct FableMarkdownView: View {
         } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("•")
-                    .font(.system(size: 16, weight: .bold, design: fontDesign))
+                    .font(responseFont(size: 16, weight: .bold))
                     .foregroundColor(.primary)
                 renderLineWithStatusPills(String(trimmed.dropFirst(2)))
             }
@@ -315,7 +338,7 @@ struct FableMarkdownView: View {
         )) ?? AttributedString(cleaned)
 
         return Text(attributed)
-            .font(.system(size: size, weight: weight, design: fontDesign))
+            .font(responseFont(size: size, weight: weight))
             .foregroundColor(.primary)
             .lineSpacing(4.5)
     }

@@ -88,20 +88,29 @@ struct ComposerView: View {
                     }
                     .buttonStyle(FablePressStyle())
                     .accessibilityLabel("Cancel generation")
-                } else {
+                } else if canSend {
                     Button(action: dismissKeyboardAndSend) {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(canSend ? .white : .secondary)
+                            .foregroundColor(.white)
                             .frame(width: 34, height: 34)
-                            .background(
-                                canSend ? FablePalette.blue : Color.primary.opacity(0.09),
-                                in: Circle()
-                            )
+                            .background(FablePalette.blue, in: Circle())
                     }
                     .buttonStyle(FablePressStyle())
-                    .disabled(!canSend)
                     .accessibilityLabel("Send message")
+                } else {
+                    Button {
+                        FableHaptics.light()
+                        showingVoiceTalk = true
+                    } label: {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 34, height: 34)
+                            .background(FablePalette.blue, in: Circle())
+                    }
+                    .buttonStyle(FablePressStyle())
+                    .accessibilityLabel("Start Voice Talk")
                 }
             }
             .padding(.horizontal, 10)
@@ -109,6 +118,9 @@ struct ComposerView: View {
             .fableGlassCapsule()
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
+        }
+        .fullScreenCover(isPresented: $showingVoiceTalk) {
+            VoiceTalkView()
         }
     }
 

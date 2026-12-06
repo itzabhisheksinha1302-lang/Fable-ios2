@@ -130,11 +130,48 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
             // Continue with default session if category change fails
         }
 
-        let utterance = AVSpeechUtterance(string: cleaned)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        utterance.voice = AVSpeechSynthesisVoice(language: Locale.current.languageCode ?? "en-US")
+        let utterance = makeHumanUtterance(for: cleaned)
         isSpeaking = true
         synthesizer.speak(utterance)
+    }
+
+    /// Queues a sentence/clause without interrupting current speech so FABLE speaks live as it types.
+    func enqueueSpeak(_ chunk: String) {
+        let cleaned = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {}
+        let utterance = makeHumanUtterance(for: cleaned)
+        isSpeaking = true
+        synthesizer.speak(utterance)
+    }
+
+    private func makeHumanUtterance(for text: String) -> AVSpeechUtterance {
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.rate = 0.51
+        utterance.pitchMultiplier = 1.02
+        utterance.postUtteranceDelay = 0.08
+        utterance.voice = Self.bestHumanVoice()
+        return utterance
+    }
+
+    private static func bestHumanVoice() -> AVSpeechSynthesisVoice? {
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") }
+        let preferredNames = ["Zoe", "Ava", "Evan", "Nicky", "Samantha", "Daniel", "Serena"]
+        if #available(iOS 16.0, *) {
+            if let premium = voices.first(where: { $0.quality == .premium && preferredNames.contains(where: $0.name.contains) })
+                ?? voices.first(where: { $0.quality == .premium }) {
+                return premium
+            }
+        }
+        if let enhanced = voices.first(where: { $0.quality == .enhanced && preferredNames.contains(where: $0.name.contains) })
+            ?? voices.first(where: { $0.quality == .enhanced }) {
+            return enhanced
+        }
+        return voices.first(where: { preferredNames.contains(where: $0.name.contains) })
+            ?? AVSpeechSynthesisVoice(language: Locale.current.languageCode ?? "en-US")
     }
 
     func stopSpeaking() {
@@ -146,7 +183,9 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
-            self.isSpeaking = false
+            if !synthesizer.isSpeaking {
+                self.isSpeaking = false
+            }
         }
     }
 

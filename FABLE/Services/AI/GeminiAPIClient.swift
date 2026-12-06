@@ -100,6 +100,65 @@ final class GeminiAPIClient: AIServiceProtocol {
     }
 
 
+    func fetchLiveModels(apiKey: String, providerKind: AIProviderKind, customBaseURL: String) async throws -> [String] {
+        guard networkMonitor.isOnline else { throw AIServiceError.offline }
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let url: URL
+        var request: URLRequest
+        if providerKind == .openAICompatible {
+            var base = customBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if base.hasSuffix("/chat/completions") {
+                base = String(base.dropLast("/chat/completions".count))
+            } else if base.hasSuffix("/completions") {
+                base = String(base.dropLast("/completions".count))
+            }
+            if base.hasSuffix("/") { base.removeLast() }
+            let modelsRaw = base.hasSuffix("/models") ? base : "\(base)/models"
+            guard let u = URL(string: modelsRaw) else { throw AIServiceError.malformedResponse }
+            url = u
+            request = URLRequest(url: url)
+            if !trimmedKey.isEmpty {
+                request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
+            }
+        } else {
+            guard !trimmedKey.isEmpty else { throw AIServiceError.apiKeyNotConfigured }
+            guard let u = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?key=\(trimmedKey)") else {
+                throw AIServiceError.malformedResponse
+            }
+            url = u
+            request = URLRequest(url: url)
+        }
+        request.timeoutInterval = 20
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let msg = extractErrorMessage(from: data) ?? "Failed to load models."
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 500
+            throw AIServiceError.serverError(statusCode: code, message: msg)
+        }
+
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AIServiceError.malformedResponse
+        }
+
+        if providerKind == .openAICompatible, let list = root["data"] as? [[String: Any]] {
+            let ids = list.compactMap { $0["id"] as? String }.sorted()
+            return ids
+        } else if let models = root["models"] as? [[String: Any]] {
+            let ids: [String] = models.compactMap { item in
+                guard let name = item["name"] as? String else { return nil }
+                if let methods = item["supportedGenerationMethods"] as? [String],
+                   !methods.contains("generateContent") {
+                    return nil
+                }
+                return name.replacingOccurrences(of: "models/", with: "")
+            }.sorted()
+            return ids
+        }
+        return []
+    }
+
     func generateImage(
         prompt: String,
         apiKey: String,
@@ -352,6 +411,10 @@ final class GeminiAPIClient: AIServiceProtocol {
                 accumulated += chunkText
                 onEvent(.receivingChunk(accumulated))
             }
+            let sources = extractGroundingSources(fromResponseData: data)
+            if !sources.isEmpty {
+                onEvent(.receivedSources(sources))
+            }
         }
         guard !accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AIServiceError.emptyResponse
@@ -376,8 +439,37 @@ final class GeminiAPIClient: AIServiceProtocol {
             throw AIServiceError.emptyResponse
         }
 
+        let sources = extractGroundingSources(fromResponseData: data)
+        if !sources.isEmpty {
+            onEvent(.receivedSources(sources))
+        }
         onEvent(.receivingChunk(text))
         return text
+    }
+
+    private func extractGroundingSources(fromResponseData data: Data) -> [AISourceLink] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let candidates = root["candidates"] as? [[String: Any]],
+              let first = candidates.first,
+              let grounding = first["groundingMetadata"] as? [String: Any],
+              let chunks = grounding["groundingChunks"] as? [[String: Any]] else {
+            return []
+        }
+        var seen = Set<String>()
+        var links: [AISourceLink] = []
+        for chunk in chunks {
+            if let web = chunk["web"] as? [String: Any],
+               let uri = web["uri"] as? String,
+               !uri.isEmpty,
+               !seen.contains(uri) {
+                seen.insert(uri)
+                let host = URL(string: uri)?.host?.replacingOccurrences(of: "www.", with: "") ?? "Source"
+                let title = (web["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleanTitle = (title?.isEmpty == false) ? title! : host
+                links.append(AISourceLink(title: cleanTitle, urlString: uri))
+            }
+        }
+        return links
     }
 
     private func extractText(fromResponseData data: Data) -> String? {

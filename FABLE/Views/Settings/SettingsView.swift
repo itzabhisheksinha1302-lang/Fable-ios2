@@ -6,6 +6,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var viewModel: ChatViewModel
+    @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var networkMonitor: NetworkMonitor
     @EnvironmentObject private var router: AppRouter
 
@@ -14,6 +15,9 @@ struct SettingsView: View {
     @State private var userNameInput = ""
     @State private var keyFeedback: String?
     @State private var showingClearDataAlert = false
+    @State private var liveModels: [String] = []
+    @State private var isLoadingLiveModels = false
+    @State private var liveModelsError: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -178,6 +182,63 @@ struct SettingsView: View {
                 .pickerStyle(.menu)
             }
 
+            HStack(spacing: 10) {
+                Button {
+                    loadLiveModels()
+                } label: {
+                    HStack(spacing: 6) {
+                        if isLoadingLiveModels {
+                            ProgressView().scaleEffect(0.75)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        Text(isLoadingLiveModels ? "Loading models..." : "Load Live Models")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundColor(FablePalette.blue)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .fableGlassCapsule()
+                }
+                .buttonStyle(FablePressStyle())
+                .disabled(isLoadingLiveModels)
+
+                if !liveModels.isEmpty {
+                    Menu {
+                        ForEach(liveModels, id: \.self) { modelId in
+                            Button {
+                                settingsStore.updateGeminiModel(modelId)
+                            } label: {
+                                if settingsStore.settings.geminiModel == modelId {
+                                    Label(modelId, systemImage: "checkmark")
+                                } else {
+                                    Text(modelId)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("\(liveModels.count) Live")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundColor(.green)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .fableGlassCapsule()
+                    }
+                }
+                Spacer()
+            }
+
+            if let err = liveModelsError {
+                Text(err)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.red)
+            }
+
             Stepper(
                 value: Binding(
                     get: { settingsStore.settings.contextWindowLimit },
@@ -294,6 +355,35 @@ struct SettingsView: View {
         }
         .padding(16)
         .fableGlass(radius: 26)
+    }
+
+    private func loadLiveModels() {
+        isLoadingLiveModels = true
+        liveModelsError = nil
+        let key = settingsStore.geminiAPIKey ?? ""
+        let kind = settingsStore.settings.providerKind
+        let base = settingsStore.settings.customBaseURL
+        Task {
+            do {
+                let fetched = try await container.aiClient.fetchLiveModels(
+                    apiKey: key,
+                    providerKind: kind,
+                    customBaseURL: base
+                )
+                await MainActor.run {
+                    liveModels = fetched
+                    isLoadingLiveModels = false
+                    if fetched.isEmpty {
+                        liveModelsError = "No active models returned."
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    isLoadingLiveModels = false
+                    liveModelsError = error.localizedDescription
+                }
+            }
+        }
     }
 
     private func saveAPIKey() {

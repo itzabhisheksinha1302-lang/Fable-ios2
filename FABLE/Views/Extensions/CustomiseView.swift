@@ -51,6 +51,53 @@ struct CustomiseView: View {
                     .padding(16)
                     .fableGlass(radius: 24)
 
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text("Style and tone")
+                                .font(.system(size: 15, weight: .semibold))
+                            Spacer()
+                            Picker("Tone", selection: Binding(
+                                get: { settingsStore.settings.personalityTone },
+                                set: { settingsStore.updatePersonalityTone($0) }
+                            )) {
+                                Text("Warm & Expressive").tag("Warm & Expressive")
+                                Text("Playful & Witty").tag("Playful & Witty")
+                                Text("Balanced").tag("Balanced")
+                                Text("Concise & Direct").tag("Concise & Direct")
+                            }
+                            .pickerStyle(.menu)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Warmth")
+                                .font(.system(size: 14))
+                            Slider(value: Binding(
+                                get: { settingsStore.settings.warmthLevel },
+                                set: { settingsStore.updateWarmthLevel($0) }
+                            ), in: 0...1)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Enthusiasm")
+                                .font(.system(size: 14))
+                            Slider(value: Binding(
+                                get: { settingsStore.settings.enthusiasmLevel },
+                                set: { settingsStore.updateEnthusiasmLevel($0) }
+                            ), in: 0...1)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Emoji")
+                                .font(.system(size: 14))
+                            Slider(value: Binding(
+                                get: { settingsStore.settings.emojiLevel },
+                                set: { settingsStore.updateEmojiLevel($0) }
+                            ), in: 0...1)
+                        }
+                    }
+                    .padding(16)
+                    .fableGlass(radius: 24)
+
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Custom System Instructions")
                             .font(.system(size: 15, weight: .semibold))
