@@ -274,7 +274,7 @@ struct MascotChatView: View {
         }
         .padding(8)
         .frame(width: 215)
-        .fableGlass(radius: 22)
+        .fableGlassSurface(cornerRadius: 22)
     }
 
     private func plusMenuRow(icon: String, color: Color, title: String, action: @escaping () -> Void) -> some View {
