@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Renders AI response prose in Editorial Serif (Apple New York) or SF Pro
-/// with bold lead-ins, clean bullet lists, headings, Markdown tables, and
-/// inline status pill badges matching the user's screenshots.
+/// Renders AI response prose in Editorial Serif or SF Pro with bold lead-ins,
+/// bullet lists, headings, fenced code blocks, dividers, Markdown tables,
+/// and inline status pills (supporting both `[STATUS:Label|color]` and `[STATUS:Label]`).
 struct FableMarkdownView: View {
     let text: String
     let fontStyle: ResponseFontStyle
@@ -13,6 +13,8 @@ struct FableMarkdownView: View {
 
     private enum Block {
         case line(String)
+        case divider
+        case codeBlock(String)
         case table(headers: [String], rows: [[String]])
     }
 
@@ -22,6 +24,39 @@ struct FableMarkdownView: View {
                 switch block {
                 case .line(let rawLine):
                     renderLine(rawLine)
+                case .divider:
+                    Divider().opacity(0.30).padding(.vertical, 4)
+                case .codeBlock(let code):
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text("Code")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            Button {
+                                UIPasteboard.general.string = code
+                            } label: {
+                                Label("Copy", systemImage: "doc.on.doc")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+                        .padding(.bottom, 4)
+
+                        Divider().opacity(0.25)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Text(code)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundColor(.primary)
+                                .padding(12)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 case .table(let headers, let rows):
                     renderTable(headers: headers, rows: rows)
                 }
@@ -37,9 +72,26 @@ struct FableMarkdownView: View {
 
         while idx < rawLines.count {
             let trimmed = rawLines[idx].trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("|") && trimmed.contains("|"),
-               idx + 1 < rawLines.count,
-               isTableSeparator(rawLines[idx + 1]) {
+
+            if trimmed.hasPrefix("```") {
+                idx += 1
+                var codeLines: [String] = []
+                while idx < rawLines.count {
+                    let cur = rawLines[idx]
+                    if cur.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                        idx += 1
+                        break
+                    }
+                    codeLines.append(cur)
+                    idx += 1
+                }
+                result.append(.codeBlock(codeLines.joined(separator: "\n")))
+            } else if trimmed == "---" || trimmed == "***" {
+                result.append(.divider)
+                idx += 1
+            } else if trimmed.hasPrefix("|") && trimmed.contains("|"),
+                      idx + 1 < rawLines.count,
+                      isTableSeparator(rawLines[idx + 1]) {
                 let headers = parseTableRow(trimmed)
                 idx += 2
                 var rows: [[String]] = []
@@ -82,13 +134,15 @@ struct FableMarkdownView: View {
 
     @ViewBuilder
     private func renderTable(headers: [String], rows: [[String]]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let needsScroll = headers.count > 2
+        let colWidth: CGFloat = needsScroll ? 135 : 0
+
+        let tableContent = VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(Array(headers.enumerated()), id: \.offset) { _, header in
-                    Text(header)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    inlineRichText(header, size: 13.5, weight: .semibold)
+                        .frame(width: needsScroll ? colWidth : nil, alignment: .leading)
+                        .frame(maxWidth: needsScroll ? nil : .infinity, alignment: .leading)
                 }
             }
             .padding(.vertical, 10)
@@ -100,7 +154,8 @@ struct FableMarkdownView: View {
                     ForEach(0..<headers.count, id: \.self) { colIdx in
                         let cell = colIdx < row.count ? row[colIdx] : ""
                         renderTableCell(cell)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(width: needsScroll ? colWidth : nil, alignment: .leading)
+                            .frame(maxWidth: needsScroll ? nil : .infinity, alignment: .leading)
                     }
                 }
                 .padding(.vertical, 10)
@@ -110,9 +165,16 @@ struct FableMarkdownView: View {
                 }
             }
         }
-        .padding(.vertical, 4)
-    }
 
+        if needsScroll {
+            ScrollView(.horizontal, showsIndicators: false) {
+                tableContent
+            }
+            .padding(.vertical, 4)
+        } else {
+            tableContent.padding(.vertical, 4)
+        }
+    }
 
     @ViewBuilder
     private func renderTableCell(_ cell: String) -> some View {
@@ -123,15 +185,11 @@ struct FableMarkdownView: View {
                     statusPillView(label: pill.label, colorName: pill.color)
                 }
                 if !parts.textOnly.isEmpty {
-                    Text(parts.textOnly)
-                        .font(.system(size: 13.5, design: fontDesign))
-                        .foregroundColor(.primary)
+                    inlineRichText(parts.textOnly, size: 13.5, weight: .regular)
                 }
             }
         } else {
-            Text(cell)
-                .font(.system(size: 13.5, design: fontDesign))
-                .foregroundColor(.primary)
+            inlineRichText(cell, size: 13.5, weight: .regular)
         }
     }
 
@@ -141,13 +199,13 @@ struct FableMarkdownView: View {
         if trimmed.isEmpty {
             Spacer().frame(height: 2)
         } else if trimmed.hasPrefix("### ") {
-            inlineRichText(String(trimmed.dropFirst(4)), size: 16.5, weight: .semibold)
+            inlineRichText(String(trimmed.dropFirst(4)), size: 18, weight: .semibold)
                 .padding(.top, 4)
         } else if trimmed.hasPrefix("## ") {
-            inlineRichText(String(trimmed.dropFirst(3)), size: 18, weight: .bold)
+            inlineRichText(String(trimmed.dropFirst(3)), size: 21, weight: .bold)
                 .padding(.top, 6)
         } else if trimmed.hasPrefix("# ") {
-            inlineRichText(String(trimmed.dropFirst(2)), size: 20, weight: .bold)
+            inlineRichText(String(trimmed.dropFirst(2)), size: 25, weight: .bold)
                 .padding(.top, 6)
         } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -177,7 +235,7 @@ struct FableMarkdownView: View {
             } else {
                 HStack(spacing: 6) {
                     if !parts.textOnly.isEmpty {
-                        inlineRichText(parts.textOnly, size: 16, weight: .regular)
+                        inlineRichText(parts.textOnly, size: 15.5, weight: .regular)
                     }
                     ForEach(Array(parts.pills.enumerated()), id: \.offset) { _, pill in
                         statusPillView(label: pill.label, colorName: pill.color)
@@ -185,39 +243,76 @@ struct FableMarkdownView: View {
                 }
             }
         } else {
-            inlineRichText(line, size: 16, weight: .regular)
+            inlineRichText(line, size: 15.5, weight: .regular)
         }
     }
 
     private func extractStatusPills(from line: String) -> (textOnly: String, pills: [(label: String, color: String)]) {
         var remaining = line
         var pills: [(String, String)] = []
-        while let range = remaining.range(of: #"\[STATUS:([^|\]]+)\|([^\]]+)\]"#, options: .regularExpression) {
+        while let range = remaining.range(of: #"\[STATUS:([^\]]+)\]"#, options: .regularExpression) {
             let tag = String(remaining[range])
             let inner = tag.dropFirst(8).dropLast(1).split(separator: "|", maxSplits: 1)
-            let label = inner.first.map(String.init) ?? "Status"
-            let color = inner.count > 1 ? String(inner[1]).lowercased() : "green"
+            let label = inner.first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? "Status"
+            let color = inner.count > 1 ? String(inner[1]).trimmingCharacters(in: .whitespaces).lowercased() : inferStatusColor(from: label)
             pills.append((label, color))
             remaining.removeSubrange(range)
         }
         return (remaining.trimmingCharacters(in: .whitespaces), pills)
     }
 
+    private func inferStatusColor(from label: String) -> String {
+        let lower = label.lowercased()
+        if lower.contains("support") && !lower.contains("not") || lower.contains("success") || lower.contains("active") || lower.contains("released") {
+            return "green"
+        }
+        if lower.contains("not support") || lower.contains("fail") || lower.contains("error") {
+            return "red"
+        }
+        if lower.contains("proto") || lower.contains("test") || lower.contains("concept") || lower.contains("pending") {
+            return "orange"
+        }
+        return "blue"
+    }
+
     private func statusPillView(label: String, colorName: String) -> some View {
         let color = statusColor(colorName)
         return Text(label)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 11.5, weight: .semibold))
             .foregroundColor(color)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(color.opacity(0.15), in: Capsule())
     }
 
+
+    private func cleanMath(_ raw: String) -> String {
+        var s = raw
+        // Strip $$...$$ and $...$ math delimiters
+        s = s.replacingOccurrences(of: "$$", with: "")
+        while let r = s.range(of: #"\$([^$]+)\$"#, options: .regularExpression) {
+            let inner = String(s[r]).dropFirst().dropLast()
+            s.replaceSubrange(r, with: inner)
+        }
+        let replacements: [(String, String)] = [
+            ("\\times", "×"), ("\\div", "÷"), ("\\cdot", "·"),
+            ("\\leq", "≤"), ("\\geq", "≥"), ("\\neq", "≠"),
+            ("\\approx", "≈"), ("\\pm", "±"), ("\\pi", "π"),
+            ("\\rightarrow", "→"), ("\\leftarrow", "←"),
+            ("^2", "²"), ("^3", "³")
+        ]
+        for (old, new) in replacements {
+            s = s.replacingOccurrences(of: old, with: new)
+        }
+        return s
+    }
+
     private func inlineRichText(_ content: String, size: CGFloat, weight: Font.Weight) -> some View {
+        let cleaned = cleanMath(content)
         let attributed = (try? AttributedString(
-            markdown: content,
+            markdown: cleaned,
             options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        )) ?? AttributedString(content)
+        )) ?? AttributedString(cleaned)
 
         return Text(attributed)
             .font(.system(size: size, weight: weight, design: fontDesign))

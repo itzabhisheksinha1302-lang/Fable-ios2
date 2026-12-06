@@ -618,7 +618,7 @@ struct FableSkill: Identifiable, Equatable {
             id: "interactive-windows",
             name: "Interactive Choice Windows",
             description: "Lets FABLE present tappable decision cards when clarifying options.",
-            instructionFragment: "When asking the user to pick between 2-4 concrete options, you may include:\n[FABLE_CHOICES: {\"prompt\":\"Question?\",\"options\":[\"Option 1\",\"Option 2\",\"Option 3\"]}]"
+            instructionFragment: "ONLY when the user explicitly requests a quiz or multiple-choice question (never after regular answers), include:\n[FABLE_CHOICES: {\"prompt\":\"Question?\",\"options\":[\"Option 1\",\"Option 2\",\"Option 3\"]}]"
         ),
         FableSkill(
             id: "ios-architect",

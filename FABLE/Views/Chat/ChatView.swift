@@ -8,12 +8,15 @@ struct ChatView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var networkMonitor: NetworkMonitor
+    @EnvironmentObject private var voiceService: VoiceInputService
 
     @State private var fullScreenImage: UIImage?
     @State private var pendingQuizSelections: [UUID: String] = [:]
+    @State private var copiedMessageId: UUID?
     @State private var showScrollToBottomButton = false
 
     var body: some View {
+        ZStack(alignment: .topTrailing) {
         VStack(spacing: 0) {
             if viewModel.activeConversation?.isTemporary == true {
                 temporaryBanner
@@ -32,6 +35,24 @@ struct ChatView: View {
             } else {
                 messagesList
             }
+        }
+
+        if (viewModel.activeConversation?.mode == .task || viewModel.selectedMode == .task),
+           viewModel.showingTaskPiP,
+           let pipURL = viewModel.taskBrowserURL {
+            TaskBrowserPiPView(
+                url: pipURL,
+                isActive: viewModel.isCurrentConversationLoading,
+                onClose: {
+                    withAnimation(FableMotion.bouncy) {
+                        viewModel.showingTaskPiP = false
+                    }
+                }
+            )
+            .padding(.top, 60)
+            .padding(.trailing, 14)
+            .zIndex(5)
+        }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !viewModel.isActiveConversationLockedOut {
@@ -197,7 +218,7 @@ struct ChatView: View {
                             }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 10)
+                    .padding(.top, 64)
                     .padding(.bottom, 18)
                 }
                 .onChange(of: viewModel.currentConversationMessages.count) { _ in
@@ -284,7 +305,7 @@ struct ChatView: View {
                 HStack(spacing: 8) {
                     FableActivityMark(isActive: message.status.isInFlight)
                     if message.status.isInFlight {
-                        Text(message.status.activeLabel)
+                        Text(message.activeVerb ?? message.status.activeLabel)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(.primary)
                     } else if let elapsed = message.formattedElapsed {
@@ -315,6 +336,25 @@ struct ChatView: View {
                 .contextMenu { messageContextMenu(message) }
             }
 
+            if !message.generatedImages.isEmpty {
+                HStack(spacing: 10) {
+                    ForEach(message.generatedImages) { att in
+                        if let thumb = ImageProcessor.thumbnail(at: viewModel.fileURL(for: att), maxPixelSize: 600) {
+                            Button {
+                                fullScreenImage = UIImage(contentsOfFile: viewModel.fileURL(for: att).path) ?? thumb
+                            } label: {
+                                Image(uiImage: thumb)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: 260, maxHeight: 260)
+                                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            }
+                            .buttonStyle(FablePressStyle())
+                        }
+                    }
+                }
+            }
+
             if let group = message.infoGroup {
                 FableInfoGroupCard(group: group)
             }
@@ -327,6 +367,12 @@ struct ChatView: View {
                 FableChartCard(chart: chart)
             }
 
+            if let doc = message.documentData {
+                FableDocumentCard(document: doc) { pdfURL in
+                    router.presentShare(url: pdfURL)
+                }
+            }
+
             if let card = message.interactiveCard {
                 interactiveCardView(card, message: message)
             }
@@ -334,6 +380,112 @@ struct ChatView: View {
             if !message.sources.isEmpty {
                 FableSourcesRow(sources: message.sources)
             }
+
+            if !message.followUps.isEmpty && message.status == .completed {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(message.followUps, id: \.self) { suggestion in
+                            Button {
+                                viewModel.draftText = suggestion
+                                viewModel.sendDraft()
+                            } label: {
+                                Text(suggestion)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundColor(.primary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .fableGlassCapsule()
+                            }
+                            .buttonStyle(FablePressStyle())
+                        }
+                    }
+                }
+            }
+
+            if message.status == .completed && !message.content.isEmpty {
+                HStack(spacing: 20) {
+                    Button {
+                        FableHaptics.success()
+                        viewModel.copyMessage(message)
+                        copiedMessageId = message.id
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            if copiedMessageId == message.id { copiedMessageId = nil }
+                        }
+                    } label: {
+                        Image(systemName: copiedMessageId == message.id ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(copiedMessageId == message.id ? .green : .secondary)
+                    }
+                    .accessibilityLabel("Copy response")
+
+                    Button {
+                        viewModel.setFeedback(.up, for: message)
+                    } label: {
+                        Image(systemName: message.feedback == .up ? "hand.thumbsup.fill" : "hand.thumbsup")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(message.feedback == .up ? FablePalette.blue : .secondary)
+                    }
+                    .accessibilityLabel("Good response")
+
+                    Button {
+                        viewModel.setFeedback(.down, for: message)
+                    } label: {
+                        Image(systemName: message.feedback == .down ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(message.feedback == .down ? .red : .secondary)
+                    }
+                    .accessibilityLabel("Bad response")
+
+                    Button {
+                        voiceService.toggleSpeak(message.content)
+                    } label: {
+                        Image(systemName: voiceService.isSpeaking ? "speaker.slash.fill" : "speaker.wave.2")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(voiceService.isSpeaking ? FablePalette.blue : .secondary)
+                    }
+                    .accessibilityLabel(voiceService.isSpeaking ? "Stop reading aloud" : "Read aloud")
+
+                    Button {
+                        router.presentShare(text: message.content)
+                    } label: {
+                        Image(systemName: "arrow.triangle.branch")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.secondary)
+                    }
+                    .accessibilityLabel("Share response")
+
+                    Menu {
+                        Button {
+                            viewModel.retryMessage(message)
+                        } label: {
+                            Label("Regenerate", systemImage: "arrow.clockwise")
+                        }
+                        Button {
+                            viewModel.addWorkItem(
+                                title: viewModel.activeConversation?.title ?? "Saved Reply",
+                                body: message.content,
+                                category: .snippet,
+                                sourceConversationId: message.conversationId
+                            )
+                        } label: {
+                            Label("Save to Work", systemImage: "bookmark")
+                        }
+                        Button(role: .destructive) {
+                            viewModel.deleteMessage(message)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .rotationEffect(.degrees(90))
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(.secondary)
+                    }
+                    .accessibilityLabel("More response actions")
+                }
+                .padding(.top, 4)
+            }
+
 
             if message.status == .failed || message.status == .cancelled {
                 VStack(alignment: .leading, spacing: 8) {
@@ -474,9 +626,19 @@ struct ChatView: View {
     @ViewBuilder
     private func messageContextMenu(_ message: ChatMessage) -> some View {
         Button {
+            FableHaptics.light()
             viewModel.copyMessage(message)
         } label: {
             Label("Copy", systemImage: "doc.on.doc")
+        }
+
+        if message.role == .user {
+            Button {
+                FableHaptics.light()
+                viewModel.editAndResendMessage(message)
+            } label: {
+                Label("Edit & Resend", systemImage: "pencil")
+            }
         }
 
         Button {

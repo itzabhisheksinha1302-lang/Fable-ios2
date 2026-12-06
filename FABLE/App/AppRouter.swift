@@ -5,6 +5,9 @@ enum MainScreen: Equatable {
     case chat
     case work
     case outreach
+    case mascots
+    case mascotChat(FableMascotProfile)
+    case mascotGroup(UUID)
     case plugins
     case pluginDetail(FablePlugin)
     case skills
@@ -27,6 +30,7 @@ final class AppRouter: ObservableObject {
     @Published var showingNewWorkNoteSheet: Bool = false
     @Published var showingShareSheet: Bool = false
     @Published var sharePayloadText: String = ""
+    @Published var sharePayloadURL: URL?
 
     @Published var inspectingActivityMessageId: UUID?
 
@@ -37,7 +41,13 @@ final class AppRouter: ObservableObject {
     }
 
     func presentShare(text: String) {
+        sharePayloadURL = nil
         sharePayloadText = text
+        showingShareSheet = true
+    }
+
+    func presentShare(url: URL) {
+        sharePayloadURL = url
         showingShareSheet = true
     }
 

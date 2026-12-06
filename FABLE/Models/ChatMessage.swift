@@ -1,5 +1,40 @@
 import Foundation
 
+enum MessageFeedback: String, Codable, Equatable {
+    case up
+    case down
+}
+
+
+enum FableStatusVerbs {
+    static let all: [String] = [
+        "Fabricating...", "Articulating...", "Contemplating...", "Imagining...", "Cooking...",
+        "Creating...", "Synthesizing...", "Weaving...", "Drafting...", "Sculpting...",
+        "Distilling...", "Composing...", "Formulating...", "Conjuring...", "Brainstorming...",
+        "Architecting...", "Analyzing...", "Deciphering...", "Mapping...", "Refining...",
+        "Polishing...", "Assembling...", "Brewing...", "Sparking...", "Illuminating...",
+        "Sketching...", "Structuring...", "Deconstructing...", "Connecting...", "Exploring...",
+        "Calculating...", "Reasoning...", "Evaluating...", "Organizing...", "Translating...",
+        "Framing...", "Shaping...", "Designing...", "Crafting...", "Forging...",
+        "Spinning...", "Threading...", "Charting...", "Tracing...", "Measuring...",
+        "Calibrating...", "Tuning...", "Aligning...", "Balancing...", "Blending...",
+        "Focusing...", "Scanning...", "Filtering...", "Indexing...", "Sorting...",
+        "Gathering...", "Harvesting...", "Mining...", "Discovering...", "Uncovering...",
+        "Inspecting...", "Examining...", "Reviewing...", "Verifying...", "Validating...",
+        "Testing...", "Probing...", "Checking...", "Auditing...", "Simulating...",
+        "Modeling...", "Projecting...", "Forecasting...", "Estimating...", "Optimizing...",
+        "Simplifying...", "Clarifying...", "Summarizing...", "Condensing...", "Expanding...",
+        "Unfolding...", "Unraveling...", "Decoding...", "Interpreting...", "Extracting...",
+        "Rendering...", "Illustrating...", "Visualizing...", "Staging...", "Orchestrating...",
+        "Directing...", "Choreographing...", "Harmonizing...", "Resonating...", "Generating...",
+        "Iterating...", "Evolving...", "Transforming...", "Elevating...", "Finalizing..."
+    ]
+
+    static func random() -> String {
+        all.randomElement() ?? "Working..."
+    }
+}
+
 enum MessageRole: String, Codable, Equatable {
     case user
     case assistant
@@ -115,6 +150,12 @@ struct FableFlowDiagram: Codable, Equatable {
     let caption: String?
 }
 
+
+struct FableDocumentData: Codable, Equatable {
+    let title: String
+    let body: String
+}
+
 struct ChatMessage: Identifiable, Codable, Equatable {
     let id: UUID
     let conversationId: UUID
@@ -131,6 +172,11 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var infoGroup: FableInfoGroup?
     var sources: [FableSourceBadge]
     var flowDiagram: FableFlowDiagram?
+    var generatedImages: [AttachmentItem]
+    var documentData: FableDocumentData?
+    var followUps: [String]
+    var feedback: MessageFeedback?
+    var activeVerb: String?
 
     init(
         id: UUID = UUID(),
@@ -147,7 +193,12 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         chartData: FableChartData? = nil,
         infoGroup: FableInfoGroup? = nil,
         sources: [FableSourceBadge] = [],
-        flowDiagram: FableFlowDiagram? = nil
+        flowDiagram: FableFlowDiagram? = nil,
+        generatedImages: [AttachmentItem] = [],
+        documentData: FableDocumentData? = nil,
+        followUps: [String] = [],
+        feedback: MessageFeedback? = nil,
+        activeVerb: String? = nil
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -164,6 +215,11 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         self.infoGroup = infoGroup
         self.sources = sources
         self.flowDiagram = flowDiagram
+        self.generatedImages = generatedImages
+        self.documentData = documentData
+        self.followUps = followUps
+        self.feedback = feedback
+        self.activeVerb = activeVerb
     }
 
     var formattedElapsed: String? {

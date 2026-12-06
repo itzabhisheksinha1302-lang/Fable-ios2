@@ -56,6 +56,9 @@ struct SidebarView: View {
                 navRow(title: "Outreach", symbol: "paperplane", active: router.currentScreen == .outreach) {
                     router.navigate(to: .outreach)
                 }
+                navRow(title: "Mascots", symbol: "face.smiling", active: isMascotsRoute) {
+                    router.navigate(to: .mascots)
+                }
                 navRow(title: "Plugins", symbol: "puzzlepiece.extension", active: isPluginsRoute) {
                     router.navigate(to: .plugins)
                 }
@@ -148,6 +151,13 @@ struct SidebarView: View {
         .frame(width: min(UIScreen.main.bounds.width * 0.80, 310))
         .background(.regularMaterial)
         .ignoresSafeArea()
+    }
+
+    private var isMascotsRoute: Bool {
+        switch router.currentScreen {
+        case .mascots, .mascotChat, .mascotGroup: return true
+        default: return false
+        }
     }
 
     private var isPluginsRoute: Bool {

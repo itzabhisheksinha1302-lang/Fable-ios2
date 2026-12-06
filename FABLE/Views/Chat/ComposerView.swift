@@ -4,6 +4,7 @@ import SwiftUI
 struct ComposerView: View {
     @EnvironmentObject private var viewModel: ChatViewModel
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var voiceService: VoiceInputService
     let onSend: () -> Void
 
     @FocusState private var isInputFocused: Bool
@@ -42,7 +43,7 @@ struct ComposerView: View {
                     .submitLabel(.send)
                     .onSubmit {
                         if canSend && !viewModel.isCurrentConversationLoading {
-                            onSend()
+                            dismissKeyboardAndSend()
                         }
                     }
                     .accessibilityLabel("Message Fable")
@@ -60,6 +61,21 @@ struct ComposerView: View {
                     .accessibilityLabel("Think harder enabled. Tap to disable.")
                 }
 
+                Button {
+                    voiceService.toggleRecording { transcript in
+                        viewModel.draftText = transcript
+                    }
+                    if let err = voiceService.errorMessage {
+                        viewModel.bannerError = err
+                    }
+                } label: {
+                    Image(systemName: voiceService.isRecording ? "waveform.circle.fill" : "mic")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(voiceService.isRecording ? .red : .secondary)
+                        .frame(width: 30, height: 34)
+                }
+                .accessibilityLabel(voiceService.isRecording ? "Stop voice input" : "Voice input")
+
                 if viewModel.isCurrentConversationLoading {
                     Button {
                         viewModel.cancelActiveGeneration()
@@ -73,7 +89,7 @@ struct ComposerView: View {
                     .buttonStyle(FablePressStyle())
                     .accessibilityLabel("Cancel generation")
                 } else {
-                    Button(action: onSend) {
+                    Button(action: dismissKeyboardAndSend) {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(canSend ? .white : .secondary)
@@ -94,6 +110,14 @@ struct ComposerView: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
         }
+    }
+
+
+    private func dismissKeyboardAndSend() {
+        FableHaptics.light()
+        isInputFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        onSend()
     }
 
     private var pendingAttachmentsStrip: some View {

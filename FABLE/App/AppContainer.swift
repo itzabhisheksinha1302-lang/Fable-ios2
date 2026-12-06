@@ -10,6 +10,8 @@ final class AppContainer: ObservableObject {
     let router: AppRouter
     let chatViewModel: ChatViewModel
     let outreachService: OutreachService
+    let voiceService: VoiceInputService
+    let mascotStore: MascotChatStore
 
     init() {
         let settingsStore = SettingsStore()
@@ -25,6 +27,8 @@ final class AppContainer: ObservableObject {
         self.attachmentManager = attachmentManager
         self.aiClient = aiClient
         self.router = router
+        self.voiceService = VoiceInputService()
+        self.mascotStore = MascotChatStore()
         let outreach = OutreachService(aiService: aiClient, settingsStore: settingsStore, networkMonitor: networkMonitor)
         self.outreachService = outreach
         self.chatViewModel = ChatViewModel(

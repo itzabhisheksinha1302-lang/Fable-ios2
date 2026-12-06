@@ -74,7 +74,7 @@ struct SettingsView: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Gemini API Key")
+                        Text("API Key")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundColor(.primary)
                         Text(settingsStore.hasAPIKeyConfigured
@@ -133,15 +133,50 @@ struct SettingsView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.secondary)
 
-            Picker("Gemini Model", selection: Binding(
-                get: { settingsStore.settings.geminiModel },
-                set: { settingsStore.updateGeminiModel($0) }
+            Picker("AI Provider", selection: Binding(
+                get: { settingsStore.settings.providerKind },
+                set: { settingsStore.updateProviderKind($0) }
             )) {
-                ForEach(AppSettings.availableModels, id: \.self) { model in
-                    Text(model).tag(model)
+                ForEach(AIProviderKind.allCases, id: \.self) { kind in
+                    Text(kind.rawValue).tag(kind)
                 }
             }
             .pickerStyle(.menu)
+
+            if settingsStore.settings.providerKind == .openAICompatible {
+                TextField("https://api.groq.com/openai/v1/chat/completions", text: Binding(
+                    get: { settingsStore.settings.customBaseURL },
+                    set: { settingsStore.updateCustomBaseURL($0) }
+                ))
+                .font(.system(size: 13.5))
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .fableGlassCapsule()
+
+                TextField("Model (e.g. llama-3.3-70b-versatile)", text: Binding(
+                    get: { settingsStore.settings.geminiModel },
+                    set: { settingsStore.updateGeminiModel($0) }
+                ))
+                .font(.system(size: 13.5))
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .fableGlassCapsule()
+            } else {
+                Picker("Gemini Model", selection: Binding(
+                    get: { settingsStore.settings.geminiModel },
+                    set: { settingsStore.updateGeminiModel($0) }
+                )) {
+                    ForEach(AppSettings.availableModels, id: \.self) { model in
+                        Text(model).tag(model)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
 
             Stepper(
                 value: Binding(

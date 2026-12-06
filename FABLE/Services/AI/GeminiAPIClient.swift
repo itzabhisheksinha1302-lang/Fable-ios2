@@ -40,7 +40,10 @@ final class GeminiAPIClient: AIServiceProtocol {
         )
 
         var lastError: Error = AIServiceError.networkFailure("Unknown failure")
-        let attempts = max(1, options.maxRetries + 1)
+        let fallbackModels = options.providerKind == .gemini
+            ? [options.modelName, "gemini-3.5-flash", "gemini-2.5-pro"]
+            : [options.modelName]
+        let attempts = max(fallbackModels.count, options.maxRetries + 1)
 
         for attempt in 0..<attempts {
             try Task.checkCancellation()
@@ -49,7 +52,7 @@ final class GeminiAPIClient: AIServiceProtocol {
             do {
                 let reply = try await performSingleRequest(
                     apiKey: apiKey,
-                    modelName: options.modelName,
+                    modelName: fallbackModels[min(attempt, fallbackModels.count - 1)],
                     body: bodyData,
                     options: options,
                     onEvent: onEvent
@@ -81,6 +84,46 @@ final class GeminiAPIClient: AIServiceProtocol {
         }
 
         throw lastError
+    }
+
+
+    func generateImage(prompt: String, apiKey: String, timeoutSeconds: TimeInterval = 60) async throws -> Data {
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else { throw AIServiceError.apiKeyNotConfigured }
+        guard networkMonitor.isOnline else { throw AIServiceError.offline }
+
+        let url = try endpointURL(modelName: "gemini-2.5-flash-image", streaming: false, apiKey: trimmedKey)
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeoutSeconds
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        let payload: [String: Any] = [
+            "contents": [["role": "user", "parts": [["text": prompt]]]],
+            "generationConfig": ["responseModalities": ["TEXT", "IMAGE"]]
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw AIServiceError.malformedResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            let msg = extractErrorMessage(from: data) ?? "Image generation failed (HTTP \(http.statusCode))."
+            throw AIServiceError.serverError(statusCode: http.statusCode, message: msg)
+        }
+
+        if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let candidates = root["candidates"] as? [[String: Any]],
+           let content = candidates.first?["content"] as? [String: Any],
+           let parts = content["parts"] as? [[String: Any]] {
+            for part in parts {
+                if let inlineData = (part["inlineData"] as? [String: Any]) ?? (part["inline_data"] as? [String: Any]),
+                   let b64 = inlineData["data"] as? String,
+                   let imgData = Data(base64Encoded: b64) {
+                    return imgData
+                }
+            }
+        }
+        throw AIServiceError.malformedResponse
     }
 
     // MARK: - Request Construction
@@ -115,7 +158,10 @@ final class GeminiAPIClient: AIServiceProtocol {
             "parts": currentParts
         ])
 
-        var payload: [String: Any] = ["contents": contents]
+        var payload: [String: Any] = [
+            "contents": contents,
+            "tools": [["google_search": [:]]]
+        ]
         if let system = systemInstruction?.trimmingCharacters(in: .whitespacesAndNewlines),
            !system.isEmpty {
             payload["system_instruction"] = [
@@ -145,12 +191,23 @@ final class GeminiAPIClient: AIServiceProtocol {
         options: AIRequestOptions,
         onEvent: @escaping @Sendable (AILifecycleEvent) -> Void
     ) async throws -> String {
-        let url = try endpointURL(modelName: modelName, streaming: options.preferStreaming, apiKey: apiKey)
+        let url: URL
+        if options.providerKind == .openAICompatible {
+            guard let customURL = URL(string: options.customBaseURL), !options.customBaseURL.isEmpty else {
+                throw AIServiceError.malformedResponse
+            }
+            url = customURL
+        } else {
+            url = try endpointURL(modelName: modelName, streaming: options.preferStreaming, apiKey: apiKey)
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = options.timeoutSeconds
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(options.preferStreaming ? "text/event-stream, application/json" : "application/json", forHTTPHeaderField: "Accept")
+        if options.providerKind == .openAICompatible {
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
         request.httpBody = body
 
         onEvent(.waitingForServer)
@@ -228,15 +285,27 @@ final class GeminiAPIClient: AIServiceProtocol {
     }
 
     private func extractText(fromResponseData data: Data) -> String? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let candidates = root["candidates"] as? [[String: Any]],
-              let first = candidates.first,
-              let content = first["content"] as? [String: Any],
-              let parts = content["parts"] as? [[String: Any]] else {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
         }
-        let texts = parts.compactMap { $0["text"] as? String }
-        return texts.joined()
+        if let candidates = root["candidates"] as? [[String: Any]],
+           let first = candidates.first,
+           let content = first["content"] as? [String: Any],
+           let parts = content["parts"] as? [[String: Any]] {
+            return parts.compactMap { $0["text"] as? String }.joined()
+        }
+        if let choices = root["choices"] as? [[String: Any]],
+           let first = choices.first {
+            if let delta = first["delta"] as? [String: Any],
+               let text = delta["content"] as? String {
+                return text
+            }
+            if let message = first["message"] as? [String: Any],
+               let text = message["content"] as? String {
+                return text
+            }
+        }
+        return nil
     }
 
     private func extractErrorMessage(from data: Data) -> String? {

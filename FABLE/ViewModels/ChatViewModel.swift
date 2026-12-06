@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import UIKit
 import LocalAuthentication
+import UserNotifications
 
 @MainActor
 final class ChatViewModel: ObservableObject {
@@ -18,6 +19,8 @@ final class ChatViewModel: ObservableObject {
     @Published var bannerError: String?
     @Published private(set) var activeRequestConversationIds: Set<UUID> = []
     @Published private(set) var unlockedConversationIds: Set<UUID> = []
+    @Published var taskBrowserURL: URL?
+    @Published var showingTaskPiP: Bool = false
 
     private let aiService: AIServiceProtocol
     private let conversationStore: ConversationStoring
@@ -365,7 +368,9 @@ final class ChatViewModel: ObservableObject {
         )
 
         appendMessage(userMessage, to: conversationId)
-        autoTitleIfNeeded(conversationId: conversationId, firstPrompt: messageText)
+        if !networkMonitor.isOnline {
+            autoTitleIfNeeded(conversationId: conversationId, firstPrompt: messageText)
+        }
         persistNow()
 
         guard networkMonitor.isOnline else {
@@ -430,6 +435,46 @@ final class ChatViewModel: ObservableObject {
         conversations[convIndex].messages.removeAll(where: { $0.id == message.id })
         conversations[convIndex].updatedAt = Date()
         persistNow()
+    }
+
+    func setFeedback(_ feedback: MessageFeedback, for message: ChatMessage) {
+        updateMessage(message.id, in: message.conversationId) { msg in
+            msg.feedback = (msg.feedback == feedback) ? nil : feedback
+        }
+        persistNow()
+    }
+
+    func editAndResendMessage(_ message: ChatMessage) {
+        guard let convIndex = conversations.firstIndex(where: { $0.id == message.conversationId }),
+              let msgIndex = conversations[convIndex].messages.firstIndex(where: { $0.id == message.id }) else {
+            return
+        }
+        cancelGeneration(for: message.conversationId)
+        draftText = message.content
+        conversations[convIndex].messages.removeSubrange(msgIndex...)
+        conversations[convIndex].updatedAt = Date()
+        persistNow()
+    }
+
+    func updateWorkItem(_ item: WorkItem, title: String, body: String) {
+        guard let idx = workItems.firstIndex(where: { $0.id == item.id }) else { return }
+        workItems[idx].title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Untitled" : title
+        workItems[idx].body = body
+        workItems[idx].updatedAt = Date()
+        persistNow()
+    }
+
+    private func notifyTaskCompleted(title: String) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "FABLE Task Completed"
+            content.body = title
+            content.sound = .default
+            let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            center.add(req)
+        }
     }
 
     func copyMessage(_ message: ChatMessage) {
@@ -505,18 +550,30 @@ final class ChatViewModel: ObservableObject {
             role: .assistant,
             content: "",
             status: .sending,
-            activitySteps: initialSteps
+            activitySteps: initialSteps,
+            activeVerb: FableStatusVerbs.random()
         )
 
         appendMessage(assistantMessage, to: conversationId)
         activeRequestConversationIds.insert(conversationId)
+        if self.selectedMode == .task || self.activeConversation?.mode == .task {
+            let encoded = userMessage.content.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "fable"
+            if let searchURL = URL(string: "https://www.google.com/search?q=\(encoded)") {
+                self.taskBrowserURL = searchURL
+                self.showingTaskPiP = true
+            }
+        }
         persistNow()
 
         let promptWithContext = buildAugmentedPrompt(from: userMessage)
         let imageParts = loadImageParts(from: userMessage.attachments)
         let history = buildHistory(for: conversationId, excludingIds: [userMessage.id, assistantMessage.id])
+        let isStructuredRequest = lowerPrompt.contains("quiz") || lowerPrompt.contains("mcq") || lowerPrompt.contains("chart") || lowerPrompt.contains("graph") || lowerPrompt.contains("document")
         let options = AIRequestOptions(
             apiKey: settingsStore.geminiAPIKey,
+            providerKind: settingsStore.settings.providerKind,
+            customBaseURL: settingsStore.settings.customBaseURL,
+            enableGoogleSearch: !isStructuredRequest,
             modelName: settingsStore.settings.geminiModel,
             systemInstruction: buildSystemInstruction(),
             contextWindowLimit: settingsStore.settings.contextWindowLimit,
@@ -525,9 +582,39 @@ final class ChatViewModel: ObservableObject {
         )
 
         let assistantId = assistantMessage.id
+        let lowerPrompt = userMessage.content.lowercased()
+        let wantsImageGen = lowerPrompt.contains("generate an image")
+            || lowerPrompt.contains("generate me an image")
+            || lowerPrompt.contains("create an image")
+            || lowerPrompt.contains("draw an image")
+            || lowerPrompt.contains("make an image")
+
         let task = Task { [weak self] in
             guard let self else { return }
             do {
+                if wantsImageGen, let key = options.apiKey, !key.isEmpty {
+                    let imgData = try await self.aiService.generateImage(
+                        prompt: userMessage.content,
+                        apiKey: key,
+                        timeoutSeconds: options.timeoutSeconds
+                    )
+                    if let uiImage = UIImage(data: imgData) {
+                        let stored = try self.attachmentManager.storeImage(uiImage, suggestedName: "Fable_Generated.jpg")
+                        let finishedAt = Date()
+                        let elapsed = max(1, Int(finishedAt.timeIntervalSince(requestStartedAt).rounded()))
+                        self.updateMessage(assistantId, in: conversationId) { msg in
+                            msg.content = "Generated image for: *\(userMessage.content)*"
+                            msg.generatedImages = [stored]
+                            msg.status = .completed
+                            msg.elapsedSeconds = elapsed
+                        }
+                        self.activeTasks[conversationId] = nil
+                        self.activeRequestConversationIds.remove(conversationId)
+                        self.persistNow()
+                        return
+                    }
+                }
+
                 let rawReply = try await self.aiService.sendMessage(
                     prompt: promptWithContext,
                     images: imageParts,
@@ -550,14 +637,20 @@ final class ChatViewModel: ObservableObject {
                     msg.infoGroup = parsed.infoGroup
                     msg.sources = parsed.sources
                     msg.flowDiagram = parsed.flowDiagram
+                    msg.documentData = parsed.documentData
+                    msg.followUps = parsed.followUps
                     if self.selectedMode == .task, !parsed.cleanText.isEmpty {
                         let taskTitle = userMessage.content.split(separator: " ").prefix(7).joined(separator: " ")
+                        let finalTitle = taskTitle.isEmpty ? "Completed Task" : String(taskTitle)
                         self.addWorkItem(
-                            title: taskTitle.isEmpty ? "Completed Task" : String(taskTitle),
+                            title: finalTitle,
                             body: parsed.cleanText,
                             category: .task,
                             sourceConversationId: conversationId
                         )
+                        if UIApplication.shared.applicationState != .active {
+                            self.notifyTaskCompleted(title: finalTitle)
+                        }
                     }
                     msg.status = .completed
                     msg.errorMessage = nil
@@ -572,6 +665,14 @@ final class ChatViewModel: ObservableObject {
                         startedAt: finishedAt,
                         completedAt: finishedAt
                     ))
+                }
+                if self.conversations.first(where: { $0.id == conversationId })?.title == "New Chat" {
+                    self.generateAIConversationTitle(
+                        conversationId: conversationId,
+                        userPrompt: userMessage.content,
+                        assistantReply: parsed.cleanText,
+                        options: options
+                    )
                 }
             } catch let error as AIServiceError where error == .cancelled {
                 self.updateMessage(assistantId, in: conversationId) { msg in
@@ -637,7 +738,18 @@ final class ChatViewModel: ObservableObject {
 
     private func buildSystemInstruction() -> String {
         var parts: [String] = [
-            #"You are FABLE, a sharp, helpful personal AI assistant on iOS. You can use clean Markdown tables (| Col1 | Col2 |) and stacked spec cards via [FABLE_CARDS: {\"heading\":\"...\",\"items\":[{\"icon\":\"sparkles\",\"title\":\"...\",\"detail\":\"...\"}]}] when summarizing structured technologies or components, [FABLE_FLOW: {"steps":[{"title":"Step","subtitle":"Detail"}],"splitRow":[{"title":"Branch A","subtitle":"Sub"},{"title":"Branch B","subtitle":"Sub"}],"caption":"Caption"}] for architecture/process diagrams, and [STATUS:Label|green] or [STATUS:Label|red] inside Markdown table cells."#
+            #"""
+            You are FABLE, a personal AI assistant on iOS. Today's date is \#(DateFormatter.localizedString(from: Date(), dateStyle: .long, timeStyle: .none)).
+            Format responses cleanly with Markdown headings (# Main Title, ## Section, ### Subheading), bold lead-ins, bullet lists, and Markdown tables (| Col1 | Col2 |) with [STATUS:Label|green] pills.
+
+            CRITICAL UI CAPABILITIES (NEVER write Swift/Python/HTML code when the user asks to show a chart, quiz, or document—ALWAYS use these exact single-line JSON tags so the FABLE app renders them natively):
+            1. Charts & Graphs: [FABLE_CHART: {"title":"Title","subtitle":"Subtitle","kind":"bar","points":[{"label":"A","value":42},{"label":"B","value":78}]}] (kind can be "bar", "line", or "rings")
+            2. Interactive Quizzes / Choices (ONLY when the user explicitly asks for a quiz, poll, or multiple-choice test—NEVER append this after normal answers): [FABLE_CHOICES: {"prompt":"Question?","options":["Option A","Option B","Option C"]}]
+            3. Downloadable PDF Documents: [FABLE_DOC: {"title":"Document Title","body":"Full document text..."}]
+            4. Stacked Spec Cards: [FABLE_CARDS: {"heading":"Heading","items":[{"icon":"sparkles","title":"Item","detail":"Description"}]}]
+            5. Flow Diagrams: [FABLE_FLOW: {"steps":[{"title":"Step 1","subtitle":"Detail"}],"splitRow":[{"title":"A","subtitle":"Sub"},{"title":"B","subtitle":"Sub"}],"caption":"Caption"}]
+            6. Suggested Follow-Ups (2-3 short questions): [FABLE_FOLLOWUPS: ["Follow-up 1?","Follow-up 2?"]]
+            """#
         ]
 
         let userName = settingsStore.settings.userName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -683,9 +795,20 @@ final class ChatViewModel: ObservableObject {
             sections.append("[Mode: Deep Reasoning — think step by step and be thorough]")
         }
         if selectedMode == .task {
-            sections.append("[Mode: Task Execution — provide clear actionable steps]")
+            sections.append("""
+            [Mode: Autonomous Task Agent — Execute the full task end-to-end:
+            1. Use live Google Search for up-to-date facts, pricing, links, and research.
+            2. Analyze any attached PDFs, DOCX, text files, or images completely.
+            3. Produce concrete deliverables using native tags when applicable: [FABLE_DOC: ...] for downloadable PDF reports/plans/emails, [FABLE_CHART: ...] for metrics/comparisons, [FABLE_FLOW: ...] for step-by-step workflows, and Markdown tables with [STATUS:...|color] pills.
+            4. Your final output will be saved automatically to the user's Work bento tab.]
+            """)
         }
-        sections.append(message.content)
+        var content = message.content
+        let lower = content.lowercased()
+        if lower.contains("quiz") || lower.contains("mcq") || lower.contains("multiple choice") {
+            content += "\n\n[System hint: Format the quiz question using [FABLE_CHOICES: {\"prompt\":\"Question?\",\"options\":[\"Option A\",\"Option B\",\"Option C\",\"Option D\"]}] so the native quiz card appears.]"
+        }
+        sections.append(content)
 
         for att in message.attachments {
             if let extracted = att.extractedText, !extracted.isEmpty {
@@ -714,6 +837,8 @@ final class ChatViewModel: ObservableObject {
         let infoGroup: FableInfoGroup?
         let sources: [FableSourceBadge]
         let flowDiagram: FableFlowDiagram?
+        let documentData: FableDocumentData?
+        let followUps: [String]
     }
 
     static func parseStructuredBlocks(from raw: String) -> ParsedBlocks {
@@ -722,74 +847,52 @@ final class ChatViewModel: ObservableObject {
         var parsedChoices: InteractiveChoiceCard?
         var parsedInfoGroup: FableInfoGroup?
         var parsedSources: [FableSourceBadge] = []
+        var parsedDocument: FableDocumentData?
+        var parsedFollowUps: [String] = []
+
+        if let jsonStr = extractTaggedJSON(tag: "[FABLE_CHART:", openChar: "{", closeChar: "}", from: &text),
+           let data = jsonStr.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode(FableChartData.self, from: data) {
+            parsedChart = decoded
+        }
+
+        if let jsonStr = extractTaggedJSON(tag: "[FABLE_CHOICES:", openChar: "{", closeChar: "}", from: &text),
+           let data = jsonStr.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let prompt = obj["prompt"] as? String,
+           let opts = obj["options"] as? [String], !opts.isEmpty {
+            parsedChoices = InteractiveChoiceCard(prompt: prompt, options: opts, selectedOption: nil, isSubmitted: false)
+        }
+
+        if let jsonStr = extractTaggedJSON(tag: "[FABLE_CARDS:", openChar: "{", closeChar: "}", from: &text),
+           let data = jsonStr.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode(FableInfoGroup.self, from: data) {
+            parsedInfoGroup = decoded
+        }
+
         var parsedFlow: FableFlowDiagram?
-
-        if let chartRange = text.range(of: #"\[FABLE_CHART:\s*(\{[\s\S]*?\})\s*\]"#, options: .regularExpression) {
-            let match = String(text[chartRange])
-            if let braceStart = match.firstIndex(of: "{"),
-               let braceEnd = match.lastIndex(of: "}") {
-                let jsonStr = String(match[braceStart...braceEnd])
-                if let data = jsonStr.data(using: .utf8),
-                   let decoded = try? JSONDecoder().decode(FableChartData.self, from: data) {
-                    parsedChart = decoded
-                }
-            }
-            text.removeSubrange(chartRange)
+        if let jsonStr = extractTaggedJSON(tag: "[FABLE_FLOW:", openChar: "{", closeChar: "}", from: &text),
+           let data = jsonStr.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode(FableFlowDiagram.self, from: data) {
+            parsedFlow = decoded
         }
 
-        if let choiceRange = text.range(of: #"\[FABLE_CHOICES:\s*(\{[\s\S]*?\})\s*\]"#, options: .regularExpression) {
-            let match = String(text[choiceRange])
-            if let braceStart = match.firstIndex(of: "{"),
-               let braceEnd = match.lastIndex(of: "}") {
-                let jsonStr = String(match[braceStart...braceEnd])
-                if let data = jsonStr.data(using: .utf8),
-                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let prompt = obj["prompt"] as? String,
-                   let opts = obj["options"] as? [String], !opts.isEmpty {
-                    parsedChoices = InteractiveChoiceCard(prompt: prompt, options: opts, selectedOption: nil, isSubmitted: false)
-                }
-            }
-            text.removeSubrange(choiceRange)
+        if let jsonStr = extractTaggedJSON(tag: "[FABLE_SOURCES:", openChar: "[", closeChar: "]", from: &text),
+           let data = jsonStr.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([FableSourceBadge].self, from: data) {
+            parsedSources = decoded
         }
 
-        if let cardsRange = text.range(of: #"\[FABLE_CARDS:\s*(\{[\s\S]*?\})\s*\]"#, options: .regularExpression) {
-            let match = String(text[cardsRange])
-            if let braceStart = match.firstIndex(of: "{"),
-               let braceEnd = match.lastIndex(of: "}") {
-                let jsonStr = String(match[braceStart...braceEnd])
-                if let data = jsonStr.data(using: .utf8),
-                   let decoded = try? JSONDecoder().decode(FableInfoGroup.self, from: data) {
-                    parsedInfoGroup = decoded
-                }
-            }
-            text.removeSubrange(cardsRange)
+        if let jsonStr = extractTaggedJSON(tag: "[FABLE_DOC:", openChar: "{", closeChar: "}", from: &text),
+           let data = jsonStr.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode(FableDocumentData.self, from: data) {
+            parsedDocument = decoded
         }
 
-        if let srcRange = text.range(of: #"\[FABLE_SOURCES:\s*(\[[\s\S]*?\])\s*\]"#, options: .regularExpression) {
-            let match = String(text[srcRange])
-            if let arrStart = match.firstIndex(of: "["),
-               let arrEnd = match.lastIndex(of: "]") {
-                let jsonStr = String(match[arrStart...arrEnd])
-                if let data = jsonStr.data(using: .utf8),
-                   let decoded = try? JSONDecoder().decode([FableSourceBadge].self, from: data) {
-                    parsedSources = decoded
-                }
-            }
-            text.removeSubrange(srcRange)
-        }
-
-
-        if let flowRange = text.range(of: #"\[FABLE_FLOW:\s*(\{[\s\S]*?\})\s*\]"#, options: .regularExpression) {
-            let match = String(text[flowRange])
-            if let braceStart = match.firstIndex(of: "{"),
-               let braceEnd = match.lastIndex(of: "}") {
-                let jsonStr = String(match[braceStart...braceEnd])
-                if let data = jsonStr.data(using: .utf8),
-                   let decoded = try? JSONDecoder().decode(FableFlowDiagram.self, from: data) {
-                    parsedFlow = decoded
-                }
-            }
-            text.removeSubrange(flowRange)
+        if let jsonStr = extractTaggedJSON(tag: "[FABLE_FOLLOWUPS:", openChar: "[", closeChar: "]", from: &text),
+           let data = jsonStr.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([String].self, from: data) {
+            parsedFollowUps = decoded
         }
 
         return ParsedBlocks(
@@ -798,8 +901,57 @@ final class ChatViewModel: ObservableObject {
             choices: parsedChoices,
             infoGroup: parsedInfoGroup,
             sources: parsedSources,
-            flowDiagram: parsedFlow
+            flowDiagram: parsedFlow,
+            documentData: parsedDocument,
+            followUps: parsedFollowUps
         )
+    }
+
+    private static func extractTaggedJSON(tag: String, openChar: Character, closeChar: Character, from text: inout String) -> String? {
+        guard let tagRange = text.range(of: tag) else { return nil }
+        guard let jsonStart = text[tagRange.upperBound...].firstIndex(of: openChar) else { return nil }
+
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var cursor = jsonStart
+        var jsonEnd: String.Index?
+
+        while cursor < text.endIndex {
+            let ch = text[cursor]
+            if escaped {
+                escaped = false
+            } else if ch == "\\" && inString {
+                escaped = true
+            } else if ch == "\"" {
+                inString.toggle()
+            } else if !inString {
+                if ch == openChar { depth += 1 }
+                else if ch == closeChar {
+                    depth -= 1
+                    if depth == 0 {
+                        jsonEnd = cursor
+                        break
+                    }
+                }
+            }
+            cursor = text.index(after: cursor)
+        }
+
+        guard let endIdx = jsonEnd else { return nil }
+        let jsonPayload = String(text[jsonStart...endIdx])
+
+        // Consume trailing whitespace and closing ']'
+        var removeEnd = text.index(after: endIdx)
+        while removeEnd < text.endIndex && (text[removeEnd].isWhitespace || text[removeEnd].isNewline) {
+            removeEnd = text.index(after: removeEnd)
+        }
+        if removeEnd < text.endIndex && text[removeEnd] == "]" {
+            removeEnd = text.index(after: removeEnd)
+        }
+
+        text.removeSubrange(tagRange.lowerBound..<removeEnd)
+        return jsonPayload
     }
 
     private var activeConversationIndex: Int? {
@@ -826,6 +978,52 @@ final class ChatViewModel: ObservableObject {
         }
         mutate(&conversations[convIndex].messages[msgIndex])
         conversations[convIndex].updatedAt = Date()
+    }
+
+
+    private func generateAIConversationTitle(
+        conversationId: UUID,
+        userPrompt: String,
+        assistantReply: String,
+        options: AIRequestOptions
+    ) {
+        let titlePrompt = "Summarize this exchange into a short 2 to 5 word chat title. Return ONLY the title with no quotes or trailing punctuation.\n\nUser: \(String(userPrompt.prefix(200)))\nAssistant: \(String(assistantReply.prefix(250)))"
+        let titleOptions = AIRequestOptions(
+            apiKey: options.apiKey,
+            providerKind: options.providerKind,
+            customBaseURL: options.customBaseURL,
+            enableGoogleSearch: false,
+            modelName: options.modelName,
+            systemInstruction: "You generate concise 2-5 word conversation titles.",
+            contextWindowLimit: 2,
+            timeoutSeconds: 20,
+            preferStreaming: false,
+            maxRetries: 0
+        )
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let rawTitle = try await self.aiService.sendMessage(
+                    prompt: titlePrompt,
+                    images: [],
+                    history: [],
+                    options: titleOptions,
+                    onEvent: { _ in }
+                )
+                let cleaned = rawTitle
+                    .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'.:")))
+                if !cleaned.isEmpty,
+                   let idx = self.conversations.firstIndex(where: { $0.id == conversationId }),
+                   self.conversations[idx].title == "New Chat" {
+                    self.conversations[idx].title = String(cleaned.prefix(50))
+                    self.persistNow()
+                }
+            } catch {
+                self.autoTitleIfNeeded(conversationId: conversationId, firstPrompt: userPrompt)
+                self.persistNow()
+            }
+        }
     }
 
     private func autoTitleIfNeeded(conversationId: UUID, firstPrompt: String) {

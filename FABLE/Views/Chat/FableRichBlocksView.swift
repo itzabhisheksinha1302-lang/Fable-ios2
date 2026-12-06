@@ -202,3 +202,74 @@ struct FableFlowDiagramCard: View {
         .fableGlass(radius: 24)
     }
 }
+
+
+/// Native downloadable/shareable document card rendered from `[FABLE_DOC: ...]`,
+/// generating a real PDF file on-device via UIGraphicsPDFRenderer.
+struct FableDocumentCard: View {
+    let document: FableDocumentData
+    let onSharePDF: (URL) -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "doc.richtext.fill")
+                .font(.system(size: 22))
+                .foregroundColor(FablePalette.blue)
+                .frame(width: 44, height: 44)
+                .background(FablePalette.blue.opacity(0.12), in: Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(document.title)
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                Text("\(document.body.count) characters · Tap to export PDF")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+            }
+
+            Spacer()
+
+            Button {
+                if let url = exportPDF() {
+                    onSharePDF(url)
+                }
+            } label: {
+                Text("PDF")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .fablePrimaryPill()
+            }
+            .buttonStyle(FablePressStyle())
+        }
+        .padding(14)
+        .fableGlass(radius: 24)
+    }
+
+    private func exportPDF() -> URL? {
+        let safeName = document.title
+            .replacingOccurrences(of: "/", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeName.isEmpty ? "FABLE_Document" : safeName).pdf")
+
+        let pageBounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let renderer = UIGraphicsPDFRenderer(bounds: pageBounds)
+        let data = renderer.pdfData { ctx in
+            ctx.beginPage()
+            let titleAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 22, weight: .bold),
+                .foregroundColor: UIColor.black
+            ]
+            let bodyAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 13, weight: .regular),
+                .foregroundColor: UIColor.darkGray
+            ]
+            document.title.draw(in: CGRect(x: 48, y: 48, width: 516, height: 36), withAttributes: titleAttrs)
+            document.body.draw(in: CGRect(x: 48, y: 96, width: 516, height: 648), withAttributes: bodyAttrs)
+        }
+        try? data.write(to: url, options: [.atomic])
+        return url
+    }
+}

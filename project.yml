@@ -17,6 +17,9 @@ settings:
     INFOPLIST_KEY_NSCameraUsageDescription: "FABLE uses the camera so you can attach photos to conversations."
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "FABLE accesses your photo library so you can attach images to conversations."
     INFOPLIST_KEY_NSFaceIDUsageDescription: "FABLE uses biometric authentication to unlock locked conversations."
+    INFOPLIST_KEY_NSMicrophoneUsageDescription: "FABLE uses the microphone for voice dictation."
+    INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "FABLE converts your speech into text messages."
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     FABLE_AI_ENDPOINT: ""
     INFOPLIST_KEY_FABLE_AI_ENDPOINT: "$(FABLE_AI_ENDPOINT)"
     GENERATE_INFOPLIST_FILE: YES
@@ -35,12 +38,52 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - com.fableai.app.outreach.refresh
           - com.fableai.app.outreach.processing
+        NSUserActivityTypes:
+          - com.fableai.app.ask
+          - com.fableai.app.task
+        CFBundleURLTypes:
+          - CFBundleURLName: com.fableai.app
+            CFBundleURLSchemes:
+              - fable
+    dependencies:
+      - target: FABLEWidget
+        embed: true
+      - target: FABLEShare
+        embed: true
     settings:
       base:
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGNING_IDENTITY: ""
         ENABLE_TESTABILITY: YES
+  FABLEWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FABLEWidget
+    info:
+      path: FABLEWidget/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fableai.app.widget
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_IDENTITY: ""
+        GENERATE_INFOPLIST_FILE: NO
+  FABLEShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FABLEShare
+    info:
+      path: FABLEShare/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fableai.app.share
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_IDENTITY: ""
+        GENERATE_INFOPLIST_FILE: NO
   FABLETests:
     type: bundle.unit-test
     platform: iOS
@@ -60,6 +103,8 @@ schemes:
     build:
       targets:
         FABLE: all
+        FABLEWidget: all
+        FABLEShare: all
         FABLETests: [test]
     test:
       targets:

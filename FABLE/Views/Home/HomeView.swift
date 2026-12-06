@@ -5,15 +5,14 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var viewModel: ChatViewModel
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var voiceService: VoiceInputService
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 16) {
                 Spacer(minLength: 48)
 
-                FableMark()
-                    .frame(width: 56, height: 56)
-                    .accessibilityHidden(true)
+                FableMascotView(mood: voiceService.isRecording ? .listening : (viewModel.isCurrentConversationLoading ? .thinking : .idle))
 
                 Text(viewModel.greetingText)
                     .font(.system(size: 30, weight: .medium))
@@ -35,6 +34,27 @@ struct HomeView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(["Research iOS 27", "Make a chart", "Quiz me", "Draft a PDF"], id: \.self) { prompt in
+                            Button {
+                                FableHaptics.light()
+                                viewModel.draftText = prompt
+                            } label: {
+                                Text(prompt)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundColor(.primary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .fableGlassCapsule()
+                            }
+                            .buttonStyle(FablePressStyle())
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+
                 modeToggle
 
                 if let error = viewModel.bannerError {

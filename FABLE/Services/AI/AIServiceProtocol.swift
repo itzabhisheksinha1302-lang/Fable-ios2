@@ -65,6 +65,9 @@ enum AILifecycleEvent: Equatable {
 
 struct AIRequestOptions: Equatable {
     let apiKey: String?
+    let providerKind: AIProviderKind
+    let customBaseURL: String
+    let enableGoogleSearch: Bool
     let modelName: String
     let systemInstruction: String?
     let contextWindowLimit: Int
@@ -74,6 +77,9 @@ struct AIRequestOptions: Equatable {
 
     init(
         apiKey: String?,
+        providerKind: AIProviderKind = .gemini,
+        customBaseURL: String = "",
+        enableGoogleSearch: Bool = true,
         modelName: String = "gemini-3.5-flash-lite",
         systemInstruction: String? = nil,
         contextWindowLimit: Int = 20,
@@ -82,6 +88,9 @@ struct AIRequestOptions: Equatable {
         maxRetries: Int = 1
     ) {
         self.apiKey = apiKey
+        self.providerKind = providerKind
+        self.customBaseURL = customBaseURL
+        self.enableGoogleSearch = enableGoogleSearch
         self.modelName = modelName
         self.systemInstruction = systemInstruction
         self.contextWindowLimit = contextWindowLimit
@@ -92,6 +101,8 @@ struct AIRequestOptions: Equatable {
 }
 
 protocol AIServiceProtocol {
+    func generateImage(prompt: String, apiKey: String, timeoutSeconds: TimeInterval) async throws -> Data
+
     func sendMessage(
         prompt: String,
         images: [AIImagePart],

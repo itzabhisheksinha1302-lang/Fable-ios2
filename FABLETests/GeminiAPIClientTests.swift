@@ -106,6 +106,17 @@ final class GeminiAPIClientTests: XCTestCase {
         }
     }
 
+    func testNestedJSONBlockStripsCleanlyWithoutTrailingBraces() {
+        let raw = """
+        Hello
+        [FABLE_CARDS: {"heading":"Tech","items":[{"icon":"sparkles","title":"A","detail":"B"}]}]
+        Done
+        """
+        let parsed = ChatViewModel.parseStructuredBlocks(from: raw)
+        XCTAssertFalse(parsed.cleanText.contains("}]"))
+        XCTAssertEqual(parsed.infoGroup?.items.first?.title, "A")
+    }
+
     func testStructuredChartAndChoicesParsing() {
         let raw = """
         Here is your breakdown:

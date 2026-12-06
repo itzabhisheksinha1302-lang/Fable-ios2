@@ -11,6 +11,8 @@ struct WorkView: View {
     @State private var newBody = ""
     @State private var newCategory: WorkItemCategory = .note
     @State private var selectedItem: WorkItem?
+    @State private var editingTitle = ""
+    @State private var editingBody = ""
     @State private var searchQuery = ""
     @State private var showingSearch = false
 
@@ -145,6 +147,8 @@ struct WorkView: View {
 
     private func bentoCard(_ item: WorkItem) -> some View {
         Button {
+            editingTitle = item.title
+            editingBody = item.body
             selectedItem = item
         } label: {
             VStack(alignment: .leading, spacing: 8) {
@@ -245,22 +249,24 @@ struct WorkView: View {
 
     private func workDetailSheet(_ item: WorkItem) -> some View {
         NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(item.title)
-                        .font(.system(size: 24, weight: .bold))
-                    Text(item.body)
-                        .font(.system(size: 15.5))
-                        .textSelection(.enabled)
-                        .lineSpacing(4)
+            Form {
+                Section(header: Text("Title")) {
+                    TextField("Title", text: $editingTitle)
+                        .font(.system(size: 17, weight: .semibold))
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Section(header: Text("Content")) {
+                    TextEditor(text: $editingBody)
+                        .font(.system(size: 15))
+                        .frame(minHeight: 260)
+                }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { selectedItem = nil }
+                    Button("Save") {
+                        viewModel.updateWorkItem(item, title: editingTitle, body: editingBody)
+                        selectedItem = nil
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {

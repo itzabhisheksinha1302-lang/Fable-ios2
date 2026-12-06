@@ -62,6 +62,16 @@ final class SettingsStore: ObservableObject {
         persist()
     }
 
+    func updateProviderKind(_ kind: AIProviderKind) {
+        settings.providerKind = kind
+        persist()
+    }
+
+    func updateCustomBaseURL(_ rawURL: String) {
+        settings.customBaseURL = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        persist()
+    }
+
     func updateGeminiModel(_ model: String) {
         let cleaned = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }

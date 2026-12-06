@@ -1,5 +1,11 @@
 import Foundation
 
+
+enum AIProviderKind: String, Codable, CaseIterable, Equatable {
+    case gemini = "Gemini"
+    case openAICompatible = "OpenAI-Compatible (Groq / OpenRouter / Ollama)"
+}
+
 enum ResponseFontStyle: String, Codable, CaseIterable, Equatable {
     case serif = "Serif (Editorial)"
     case sfPro = "SF Pro"
@@ -8,6 +14,8 @@ enum ResponseFontStyle: String, Codable, CaseIterable, Equatable {
 struct AppSettings: Codable, Equatable {
     var userName: String
     var hasCompletedOnboarding: Bool
+    var providerKind: AIProviderKind
+    var customBaseURL: String
     var geminiModel: String
     var customInstructions: String
     var responseFontStyle: ResponseFontStyle
@@ -29,6 +37,8 @@ struct AppSettings: Codable, Equatable {
     static let defaultSettings = AppSettings(
         userName: "",
         hasCompletedOnboarding: false,
+        providerKind: .gemini,
+        customBaseURL: "https://api.groq.com/openai/v1/chat/completions",
         geminiModel: "gemini-3.5-flash-lite",
         customInstructions: "",
         responseFontStyle: .serif,

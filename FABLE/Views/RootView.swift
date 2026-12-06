@@ -51,7 +51,7 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $router.showingShareSheet) {
-            ShareSheet(items: [router.sharePayloadText])
+            ShareSheet(items: router.sharePayloadURL.map { [$0] } ?? [router.sharePayloadText])
         }
         .sheet(isPresented: $router.showingUploadedFilesSheet) {
             uploadedFilesSheet
@@ -65,11 +65,7 @@ struct RootView: View {
         ZStack(alignment: .leading) {
             FableAmbientBackground()
 
-            VStack(spacing: 0) {
-                if router.currentScreen == .home || router.currentScreen == .chat {
-                    topBar
-                }
-
+            ZStack(alignment: .top) {
                 Group {
                     switch router.currentScreen {
                     case .home:
@@ -80,6 +76,12 @@ struct RootView: View {
                         WorkView()
                     case .outreach:
                         OutreachView()
+                    case .mascots:
+                        MascotsGridView()
+                    case .mascotChat(let mascot):
+                        MascotChatView(mascot: mascot)
+                    case .mascotGroup(let groupId):
+                        MascotGroupChatView(groupId: groupId)
                     case .plugins:
                         PluginsView()
                     case .pluginDetail(let plugin):
@@ -95,6 +97,25 @@ struct RootView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if router.currentScreen == .home || router.currentScreen == .chat {
+                    VStack(spacing: 0) {
+                        topBar
+                            .background(
+                                LinearGradient(
+                                    colors: [
+                                        Color(uiColor: .systemBackground).opacity(0.92),
+                                        Color(uiColor: .systemBackground).opacity(0.55),
+                                        Color(uiColor: .systemBackground).opacity(0.0)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                .ignoresSafeArea(edges: .top)
+                            )
+                        Spacer()
+                    }
+                }
             }
 
             if router.showingSidebar {
