@@ -199,11 +199,23 @@ jobs:
           slash_n = chr(92) + "n"
           newline = chr(10)
 
-          # These two exact locations were damaged by earlier string-based edits.
+          # Repair files where a whole Swift block was accidentally serialized
+          # with literal backslash-n separators instead of physical newlines.
+          vm = Path("FABLE/ViewModels/ChatViewModel.swift")
+          if vm.exists():
+              source = vm.read_text()
+              lines = source.splitlines()
+              for index, line in enumerate(lines):
+                  if "private func dispatchAIRequest(" in line and slash_n in line:
+                      lines[index] = line.replace(slash_n, newline)
+                      break
+              vm.write_text(newline.join(lines) + newline)
+
           chat = Path("FABLE/Views/Chat/ChatView.swift")
           if chat.exists():
               source = chat.read_text()
-              source = re.sub(re.escape("}") + re.escape(slash_n) + r"\\s*$", "}" + newline, source)
+              if source.endswith("}" + slash_n):
+                  source = source[:-len(slash_n)] + newline
               chat.write_text(source)
 
           keychain = Path("FABLE/Services/Persistence/KeychainStore.swift")
