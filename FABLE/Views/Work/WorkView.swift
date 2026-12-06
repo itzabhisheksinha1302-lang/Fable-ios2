@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Workspace / Work screen matching the hand-drawn bento grid mockup (Scanned Documents.pdf p.2 left)
-/// and the Liquid Glass "Your Notes" bento card inspiration (UI_References_Batch1_and_2.pdf p.6 & p.16).
+/// Work bento grid matching Screenshot_20261206-100505.jpg (left):
+/// 2-column Liquid Glass cards with date/category tag, bold title, summary,
+/// auto-populated by AI tasks + manual notes, with floating Search and '+' circles.
 struct WorkView: View {
     @EnvironmentObject private var viewModel: ChatViewModel
     @EnvironmentObject private var router: AppRouter
@@ -10,15 +11,24 @@ struct WorkView: View {
     @State private var newBody = ""
     @State private var newCategory: WorkItemCategory = .note
     @State private var selectedItem: WorkItem?
+    @State private var searchQuery = ""
+    @State private var showingSearch = false
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
         GridItem(.flexible(), spacing: 12)
     ]
 
+    private var filteredItems: [WorkItem] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return viewModel.workItems }
+        return viewModel.workItems.filter {
+            $0.title.lowercased().contains(q) || $0.body.lowercased().contains(q)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Header: < Work + Add Note
             HStack {
                 Button {
                     router.navigate(to: .home)
@@ -27,42 +37,50 @@ struct WorkView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.primary)
                         .frame(width: 38, height: 38)
-                        .fableGlassCapsule()
+                        .fableGlassCircle()
                 }
                 .buttonStyle(FablePressStyle())
                 .accessibilityLabel("Back to Home")
 
                 Text("Work")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .font(.system(size: 26, weight: .bold))
                     .padding(.leading, 6)
 
                 Spacer()
-
-                Button {
-                    router.showingNewWorkNoteSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .frame(width: 38, height: 38)
-                        .fableGlassCapsule()
-                }
-                .buttonStyle(FablePressStyle())
-                .accessibilityLabel("Create new work note")
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 14)
+            .padding(.bottom, 10)
+
+            if showingSearch {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                    TextField("Search work bento...", text: $searchQuery)
+                        .font(.system(size: 14.5))
+                    if !searchQuery.isEmpty {
+                        Button { searchQuery = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .fableGlassCapsule()
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+            }
 
             ScrollView(showsIndicators: false) {
-                if viewModel.workItems.isEmpty {
+                if filteredItems.isEmpty {
                     VStack(spacing: 14) {
                         Image(systemName: "square.grid.2x2")
                             .font(.system(size: 32, weight: .light))
                             .foregroundColor(.secondary)
                         Text("Your Work bento is empty")
-                            .font(.system(size: 17, weight: .semibold, design: .rounded))
-                        Text("Tap + to save a local note, or long-press any FABLE reply and choose 'Save to Work'.")
+                            .font(.system(size: 17, weight: .semibold))
+                        Text("Run a Task with Fable or tap + below to add a note. Completed AI tasks appear here automatically.")
                             .font(.system(size: 13.5))
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -74,7 +92,7 @@ struct WorkView: View {
                     .padding(.horizontal, 16)
                 } else {
                     LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(viewModel.workItems) { item in
+                        ForEach(filteredItems) { item in
                             bentoCard(item)
                         }
                     }
@@ -82,6 +100,40 @@ struct WorkView: View {
                     .padding(.bottom, 28)
                 }
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                Button {
+                    withAnimation(FableMotion.bouncy) {
+                        showingSearch.toggle()
+                        if !showingSearch { searchQuery = "" }
+                    }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .frame(width: 48, height: 48)
+                        .fableGlassCircle()
+                }
+                .buttonStyle(FablePressStyle())
+                .accessibilityLabel("Search Work items")
+
+                Spacer()
+
+                Button {
+                    router.showingNewWorkNoteSheet = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .frame(width: 48, height: 48)
+                        .fableGlassCircle()
+                }
+                .buttonStyle(FablePressStyle())
+                .accessibilityLabel("Create new work note")
+            }
+            .padding(.horizontal, 22)
+            .padding(.bottom, 14)
         }
         .sheet(isPresented: $router.showingNewWorkNoteSheet) {
             newWorkNoteSheet
@@ -95,43 +147,51 @@ struct WorkView: View {
         Button {
             selectedItem = item
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(item.category.rawValue)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(tintColor(for: item.category))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(tintColor(for: item.category).opacity(0.12), in: Capsule())
+                    Text(relativeDateLabel(item.updatedAt))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.secondary)
                     Spacer()
+                    Text(item.category.rawValue)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(tintColor(for: item.category))
                 }
 
                 Text(item.title)
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .font(.system(size: 15.5, weight: .bold))
                     .foregroundColor(.primary)
-                    .lineLimit(2)
+                    .lineLimit(3)
                     .multilineTextAlignment(.leading)
 
                 Text(item.body)
-                    .font(.system(size: 13))
+                    .font(.system(size: 12.5))
                     .foregroundColor(.secondary)
-                    .lineLimit(5)
+                    .lineLimit(4)
                     .multilineTextAlignment(.leading)
                     .mask(
                         LinearGradient(
-                            colors: [.black, .black, .black.opacity(0.15)],
+                            colors: [.black, .black, .black.opacity(0.20)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
             }
             .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 158, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 172, alignment: .topLeading)
             .fableGlass(radius: 24, tint: tintColor(for: item.category))
         }
         .buttonStyle(FablePressStyle())
+    }
+
+    private func relativeDateLabel(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MM/dd/yyyy"
+        return fmt.string(from: date)
     }
 
     private func tintColor(for category: WorkItemCategory) -> Color {
@@ -188,7 +248,7 @@ struct WorkView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(item.title)
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .font(.system(size: 24, weight: .bold))
                     Text(item.body)
                         .font(.system(size: 15.5))
                         .textSelection(.enabled)

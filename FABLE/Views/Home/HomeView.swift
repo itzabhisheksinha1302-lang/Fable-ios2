@@ -1,57 +1,57 @@
 import SwiftUI
 
-/// Main Home / New Chat landing view matching the hand-drawn mockup:
-/// Centered FableMark, "Morning, <Name>!", subtle grey status capsule,
-/// Chat | Task segmented pill toggle, and bottom Liquid Glass composer.
+/// Main Home / New Chat landing view with keyboard-safe bottom composer,
+/// SF Pro typography, and Liquid Glass Capsule/Circle controls.
 struct HomeView: View {
     @EnvironmentObject private var viewModel: ChatViewModel
     @EnvironmentObject private var router: AppRouter
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 24)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 16) {
+                Spacer(minLength: 48)
 
-            VStack(spacing: 14) {
-                FableMark(strokeOnly: true, lineWidth: 2.3)
-                    .frame(width: 54, height: 54)
+                FableMark()
+                    .frame(width: 56, height: 56)
                     .accessibilityHidden(true)
 
                 Text(viewModel.greetingText)
-                    .font(.system(size: 30, weight: .medium, design: .rounded))
+                    .font(.system(size: 30, weight: .medium))
                     .foregroundColor(.primary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
 
-                // Subtle grey pill badge matching mockup
                 Text(viewModel.homeStatusSummary)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(Color.primary.opacity(0.065), in: Capsule())
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .fableGlassCapsule()
                     .accessibilityLabel("Status: \(viewModel.homeStatusSummary)")
+
+                Spacer(minLength: 24)
             }
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 10) {
+                modeToggle
 
-            Spacer(minLength: 24)
+                if let error = viewModel.bannerError {
+                    Text(error)
+                        .font(.system(size: 12))
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                }
 
-            // Segmented "Chat | Task" Liquid Glass pill toggle matching mockup
-            modeToggle
-                .padding(.bottom, 12)
-
-            if let error = viewModel.bannerError {
-                Text(error)
-                    .font(.system(size: 12))
-                    .foregroundColor(.red)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 6)
+                ComposerView(onSend: {
+                    viewModel.createNewConversation(mode: viewModel.selectedMode)
+                    viewModel.sendDraft()
+                    router.currentScreen = .chat
+                })
             }
-
-            ComposerView(onSend: {
-                viewModel.createNewConversation(mode: viewModel.selectedMode)
-                viewModel.sendDraft()
-                router.currentScreen = .chat
-            })
+            .padding(.top, 6)
         }
     }
 
@@ -70,7 +70,7 @@ struct HomeView: View {
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
                         .background(
-                            selected ? Color(uiColor: .systemBackground).opacity(0.85) : Color.clear,
+                            selected ? Color.primary.opacity(0.11) : Color.clear,
                             in: Capsule()
                         )
                 }

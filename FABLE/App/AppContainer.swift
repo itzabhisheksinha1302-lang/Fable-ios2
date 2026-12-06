@@ -15,7 +15,7 @@ final class AppContainer: ObservableObject {
         let networkMonitor = NetworkMonitor()
         let conversationStore = ConversationStore()
         let attachmentManager = AttachmentManager()
-        let aiClient = FableHTTPClient(networkMonitor: networkMonitor)
+        let aiClient = GeminiAPIClient(networkMonitor: networkMonitor)
         let router = AppRouter()
 
         self.settingsStore = settingsStore

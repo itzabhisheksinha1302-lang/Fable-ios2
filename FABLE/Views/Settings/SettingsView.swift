@@ -1,25 +1,22 @@
 import SwiftUI
 
-/// Settings screen matching the hand-drawn mockup (Scanned Documents.pdf p.2 middle):
-/// < Settings header, expandable Liquid Glass configuration card with (i) info button,
-/// input field, and Confirm button — wired strictly to FABLE's provider-independent AI backend
-/// (no third-party API keys) plus real persisted local settings.
+/// Settings screen matching the hand-drawn expandable Gemini API Key card:
+/// < Settings header, expandable Liquid Glass card with (i) icon,
+/// Enter API key pill field, Confirm blue pill button, plus Model, Context, and Storage.
 struct SettingsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var viewModel: ChatViewModel
     @EnvironmentObject private var networkMonitor: NetworkMonitor
     @EnvironmentObject private var router: AppRouter
 
-    @State private var showingEndpointEditor = false
-    @State private var endpointInput = ""
-    @State private var authTokenInput = ""
+    @State private var showingKeyEditor = true
+    @State private var apiKeyInput = ""
     @State private var userNameInput = ""
-    @State private var endpointFeedback: String?
+    @State private var keyFeedback: String?
     @State private var showingClearDataAlert = false
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header: < Settings
             HStack {
                 Button {
                     router.navigate(to: .home)
@@ -28,13 +25,13 @@ struct SettingsView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.primary)
                         .frame(width: 38, height: 38)
-                        .fableGlassCapsule()
+                        .fableGlassCircle()
                 }
                 .buttonStyle(FablePressStyle())
                 .accessibilityLabel("Back to Home")
 
                 Text("Settings")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .font(.system(size: 26, weight: .bold))
                     .padding(.leading, 6)
 
                 Spacer()
@@ -45,16 +42,9 @@ struct SettingsView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
-                    // AI Backend card matching mockup (tapping opens input + Confirm card)
-                    aiBackendCard
-
-                    // Profile card
+                    geminiKeyCard
+                    modelAndBehaviorCard
                     profileCard
-
-                    // AI Request Behavior card
-                    behaviorCard
-
-                    // Network & Local Data card
                     networkAndStorageCard
                 }
                 .padding(.horizontal, 16)
@@ -62,8 +52,7 @@ struct SettingsView: View {
             }
         }
         .onAppear {
-            endpointInput = settingsStore.settings.customEndpointURL
-            authTokenInput = settingsStore.backendAuthToken ?? ""
+            apiKeyInput = settingsStore.geminiAPIKey ?? ""
             userNameInput = settingsStore.settings.userName
         }
         .alert("Delete all local data?", isPresented: $showingClearDataAlert) {
@@ -76,23 +65,23 @@ struct SettingsView: View {
         }
     }
 
-    private var aiBackendCard: some View {
+    private var geminiKeyCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                    showingEndpointEditor.toggle()
+                    showingKeyEditor.toggle()
                 }
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("FABLE AI Endpoint")
+                        Text("Gemini API Key")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundColor(.primary)
-                        Text(settingsStore.isEndpointConfigured
-                             ? (settingsStore.resolvedEndpointURL?.host ?? "Configured")
-                             : "Not configured (Offline-only mode)")
+                        Text(settingsStore.hasAPIKeyConfigured
+                             ? "Saved in iOS Keychain"
+                             : "Not configured (Required for AI replies)")
                             .font(.system(size: 12.5))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(settingsStore.hasAPIKeyConfigured ? .green : .secondary)
                     }
                     Spacer()
                     Image(systemName: "info.circle")
@@ -103,109 +92,56 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
 
-            if showingEndpointEditor {
+            if showingKeyEditor {
                 VStack(spacing: 10) {
-                    TextField("https://your-fable-backend.example/v1/chat", text: $endpointInput)
-                        .font(.system(size: 14))
-                        .keyboardType(.URL)
+                    SecureField("Enter API Key", text: $apiKeyInput)
+                        .font(.system(size: 14.5))
                         .textInputAutocapitalization(.never)
                         .disableAutocorrection(true)
-                        .padding(.horizontal, 14)
-                        .frame(height: 44)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
-
-                    SecureField("Optional App Auth Token (Keychain)", text: $authTokenInput)
-                        .font(.system(size: 14))
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                        .padding(.horizontal, 14)
-                        .frame(height: 44)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        .padding(.horizontal, 16)
+                        .frame(height: 46)
+                        .fableGlassCapsule()
 
                     Button {
-                        saveEndpointConfig()
+                        saveAPIKey()
                     } label: {
                         Text("Confirm")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .fablePrimaryPill(radius: 22)
+                            .frame(height: 46)
+                            .fablePrimaryPill()
                     }
                     .buttonStyle(FablePressStyle())
-
-                    if settingsStore.isEndpointConfigured {
-                        Button {
-                            viewModel.verifyBackendHealth()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "waveform.path.ecg")
-                                Text("Check Backend Health")
-                            }
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundColor(FablePalette.blue)
-                        }
-                        .padding(.top, 2)
-                    }
                 }
                 .padding(.top, 4)
             }
 
-            if let feedback = endpointFeedback {
+            if let feedback = keyFeedback {
                 Text(feedback)
                     .font(.system(size: 12))
-                    .foregroundColor(feedback.contains("Saved") ? .green : .red)
-            }
-
-            if let reachable = viewModel.backendReachable {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(reachable ? Color.green : Color.orange)
-                        .frame(width: 8, height: 8)
-                    Text(reachable ? "Backend responded to /health" : "Backend did not respond to /health")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                }
+                    .foregroundColor(feedback.contains("Cleared") ? .orange : .green)
             }
         }
         .padding(16)
-        .fableGlass(radius: 24)
+        .fableGlass(radius: 26)
     }
 
-    private var profileCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Profile")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.secondary)
-
-            HStack(spacing: 10) {
-                TextField("Your name", text: $userNameInput)
-                    .font(.system(size: 15))
-                    .textInputAutocapitalization(.words)
-                    .padding(.horizontal, 14)
-                    .frame(height: 42)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
-
-                Button("Save") {
-                    settingsStore.updateUserName(userNameInput)
-                }
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 16)
-                .frame(height: 42)
-                .fablePrimaryPill(radius: 21)
-                .buttonStyle(FablePressStyle())
-            }
-        }
-        .padding(16)
-        .fableGlass(radius: 24)
-    }
-
-    private var behaviorCard: some View {
+    private var modelAndBehaviorCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("AI Context & Requests")
+            Text("Model & Requests")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.secondary)
+
+            Picker("Gemini Model", selection: Binding(
+                get: { settingsStore.settings.geminiModel },
+                set: { settingsStore.updateGeminiModel($0) }
+            )) {
+                ForEach(AppSettings.availableModels, id: \.self) { model in
+                    Text(model).tag(model)
+                }
+            }
+            .pickerStyle(.menu)
 
             Stepper(
                 value: Binding(
@@ -250,20 +186,38 @@ struct SettingsView: View {
                 Text("Stream responses (SSE)")
                     .font(.system(size: 14.5))
             }
+        }
+        .padding(16)
+        .fableGlass(radius: 26)
+    }
 
-            Toggle(isOn: Binding(
-                get: { settingsStore.settings.thinkHarderDefault },
-                set: {
-                    settingsStore.updateThinkHarderDefault($0)
-                    viewModel.thinkHarderEnabled = $0
+    private var profileCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Profile")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(.secondary)
+
+            HStack(spacing: 10) {
+                TextField("Your name", text: $userNameInput)
+                    .font(.system(size: 15))
+                    .textInputAutocapitalization(.words)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .fableGlassCapsule()
+
+                Button("Save") {
+                    settingsStore.updateUserName(userNameInput)
                 }
-            )) {
-                Text("Think harder by default")
-                    .font(.system(size: 14.5))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 18)
+                .frame(height: 44)
+                .fablePrimaryPill()
+                .buttonStyle(FablePressStyle())
             }
         }
         .padding(16)
-        .fableGlass(radius: 24)
+        .fableGlass(radius: 26)
     }
 
     private var networkAndStorageCard: some View {
@@ -304,18 +258,12 @@ struct SettingsView: View {
             }
         }
         .padding(16)
-        .fableGlass(radius: 24)
+        .fableGlass(radius: 26)
     }
 
-    private func saveEndpointConfig() {
-        do {
-            try settingsStore.updateEndpoint(endpointInput)
-            settingsStore.updateBackendAuthToken(authTokenInput)
-            endpointFeedback = endpointInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? "Saved. Endpoint cleared."
-                : "Saved HTTPS endpoint."
-        } catch {
-            endpointFeedback = error.localizedDescription
-        }
+    private func saveAPIKey() {
+        let trimmed = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        settingsStore.updateAPIKey(trimmed)
+        keyFeedback = trimmed.isEmpty ? "Cleared Gemini API key." : "Saved Gemini API key securely to Keychain."
     }
 }

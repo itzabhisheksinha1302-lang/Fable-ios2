@@ -7,11 +7,9 @@ protocol KeychainStoring {
     func delete(forAccount account: String) -> Bool
 }
 
-/// Minimal Keychain wrapper used only when optional backend authentication
-/// tokens are explicitly provided by the user. No API keys are embedded.
 final class KeychainStore: KeychainStoring {
     static let shared = KeychainStore()
-    static let backendAuthTokenAccount = "fable-backend-auth-token"
+    static let geminiAPIKeyAccount = "fable-gemini-api-key"
 
     private let service: String
 

@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Bottom Liquid Glass pill composer matching the hand-drawn mockup:
-/// [+] | "Message Fable" | mode indicators | Send / Cancel button.
+/// Bottom Liquid Glass pill composer with Capsule and Circle controls.
 struct ComposerView: View {
     @EnvironmentObject private var viewModel: ChatViewModel
     @EnvironmentObject private var router: AppRouter
@@ -32,7 +31,7 @@ struct ComposerView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.primary)
                         .frame(width: 34, height: 34)
-                        .background(Color.primary.opacity(0.06), in: Circle())
+                        .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(FablePressStyle())
                 .accessibilityLabel("Attach files, photos, or tools")
@@ -56,7 +55,7 @@ struct ComposerView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(FablePalette.blue)
                             .frame(width: 28, height: 28)
-                            .background(FablePalette.blue.opacity(0.14), in: Circle())
+                            .background(FablePalette.blue.opacity(0.16), in: Circle())
                     }
                     .accessibilityLabel("Think harder enabled. Tap to disable.")
                 }
@@ -80,7 +79,7 @@ struct ComposerView: View {
                             .foregroundColor(canSend ? .white : .secondary)
                             .frame(width: 34, height: 34)
                             .background(
-                                canSend ? FablePalette.blue : Color.primary.opacity(0.08),
+                                canSend ? FablePalette.blue : Color.primary.opacity(0.09),
                                 in: Circle()
                             )
                     }
@@ -93,7 +92,7 @@ struct ComposerView: View {
             .padding(.vertical, 8)
             .fableGlassCapsule()
             .padding(.horizontal, 14)
-            .padding(.bottom, 10)
+            .padding(.bottom, 8)
         }
     }
 
@@ -108,7 +107,7 @@ struct ComposerView: View {
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: 26, height: 26)
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .clipShape(Circle())
                         } else {
                             Image(systemName: item.kind == .pdf ? "doc.richtext" : "doc.text")
                                 .font(.system(size: 13))
@@ -134,9 +133,9 @@ struct ComposerView: View {
                         }
                         .accessibilityLabel("Remove \(item.fileName)")
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .fableGlass(radius: 14)
+                    .fableGlassCapsule()
                 }
             }
             .padding(.horizontal, 16)

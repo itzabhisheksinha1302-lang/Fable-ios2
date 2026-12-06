@@ -18,7 +18,6 @@ final class ChatViewModel: ObservableObject {
     @Published var bannerError: String?
     @Published private(set) var activeRequestConversationIds: Set<UUID> = []
     @Published private(set) var unlockedConversationIds: Set<UUID> = []
-    @Published private(set) var backendReachable: Bool? = nil
 
     private let aiService: AIServiceProtocol
     private let conversationStore: ConversationStoring
@@ -27,7 +26,6 @@ final class ChatViewModel: ObservableObject {
     private let attachmentManager: AttachmentManager
 
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
-    private var cancellables: Set<AnyCancellable> = []
 
     init(
         aiService: AIServiceProtocol,
@@ -54,12 +52,13 @@ final class ChatViewModel: ObservableObject {
     }
 
     var sortedConversations: [Conversation] {
-        let filtered: [Conversation]
+        let persistent = conversations.filter { !$0.isTemporary }
         let query = sidebarSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered: [Conversation]
         if query.isEmpty {
-            filtered = conversations
+            filtered = persistent
         } else {
-            filtered = conversations.filter { conv in
+            filtered = persistent.filter { conv in
                 conv.title.lowercased().contains(query) ||
                 conv.messages.contains(where: { $0.content.lowercased().contains(query) })
             }
@@ -100,13 +99,13 @@ final class ChatViewModel: ObservableObject {
 
     var homeStatusSummary: String {
         if !networkMonitor.isOnline {
-            return "Offline · \(conversations.count) saved chat\(conversations.count == 1 ? "" : "s")"
+            return "Offline · \(sortedConversations.count) saved chat\(sortedConversations.count == 1 ? "" : "s")"
         }
-        if !settingsStore.isEndpointConfigured {
-            return "Local mode · Configure AI endpoint in Settings"
+        if !settingsStore.hasAPIKeyConfigured {
+            return "Add Gemini API key in Settings"
         }
-        let totalMessages = conversations.reduce(0) { $0 + $1.messages.count }
-        return "\(conversations.count) chat\(conversations.count == 1 ? "" : "s") · \(totalMessages) messages"
+        let totalMessages = sortedConversations.reduce(0) { $0 + $1.messages.count }
+        return "\(settingsStore.settings.geminiModel) · \(sortedConversations.count) chat\(sortedConversations.count == 1 ? "" : "s") · \(totalMessages) msgs"
     }
 
     // MARK: - Persistence & Lifecycle
@@ -127,10 +126,15 @@ final class ChatViewModel: ObservableObject {
 
     func persistNow() {
         saveActiveDraftToConversation()
+        // Never persist temporary (Ghost) chats to disk
+        let persistentConversations = conversations.filter { !$0.isTemporary }
+        let persistentActiveId = persistentConversations.contains(where: { $0.id == activeConversationId })
+            ? activeConversationId
+            : persistentConversations.first?.id
         try? conversationStore.saveState(
-            conversations: conversations,
+            conversations: persistentConversations,
             workItems: workItems,
-            activeConversationId: activeConversationId
+            activeConversationId: persistentActiveId
         )
     }
 
@@ -157,10 +161,11 @@ final class ChatViewModel: ObservableObject {
     // MARK: - Conversation Management
 
     @discardableResult
-    func createNewConversation(mode: ConversationMode? = nil) -> Conversation {
+    func createNewConversation(mode: ConversationMode? = nil, temporary: Bool = false) -> Conversation {
         saveActiveDraftToConversation()
         let conv = Conversation(
-            title: "New Chat",
+            title: temporary ? "Temporary Chat" : "New Chat",
+            isTemporary: temporary,
             mode: mode ?? selectedMode
         )
         conversations.insert(conv, at: 0)
@@ -169,7 +174,9 @@ final class ChatViewModel: ObservableObject {
         pendingAttachments = []
         searchQueryInChat = ""
         bannerError = nil
-        persistNow()
+        if !temporary {
+            persistNow()
+        }
         return conv
     }
 
@@ -228,7 +235,6 @@ final class ChatViewModel: ObservableObject {
                 }
             }
         } else {
-            // Fallback for simulators or devices without passcode set
             unlockedConversationIds.insert(conv.id)
         }
     }
@@ -324,7 +330,6 @@ final class ChatViewModel: ObservableObject {
             conversationId = created.id
         }
 
-        // Prevent duplicate concurrent submissions in the same conversation
         guard !activeRequestConversationIds.contains(conversationId) else {
             bannerError = AIServiceError.duplicateRequest.localizedDescription
             return
@@ -349,7 +354,6 @@ final class ChatViewModel: ObservableObject {
         autoTitleIfNeeded(conversationId: conversationId, firstPrompt: messageText)
         persistNow()
 
-        // If offline, preserve the user message as queued without fabricating an AI reply
         guard networkMonitor.isOnline else {
             bannerError = AIServiceError.offline.localizedDescription
             return
@@ -375,7 +379,6 @@ final class ChatViewModel: ObservableObject {
             dispatchAIRequest(for: convId, triggeredBy: message)
         } else if let convIndex = conversations.firstIndex(where: { $0.id == convId }),
                   let msgIndex = conversations[convIndex].messages.firstIndex(where: { $0.id == message.id }) {
-            // Find the preceding user message and remove the failed assistant stub before retrying
             let precedingUser = conversations[convIndex].messages[..<msgIndex].last(where: { $0.role == .user })
             conversations[convIndex].messages.remove(at: msgIndex)
             persistNow()
@@ -429,21 +432,6 @@ final class ChatViewModel: ObservableObject {
         sendDraft()
     }
 
-    func verifyBackendHealth() {
-        guard let url = settingsStore.resolvedEndpointURL else {
-            backendReachable = false
-            return
-        }
-        Task {
-            let healthy = await aiService.checkBackendHealth(
-                endpointURL: url,
-                authToken: settingsStore.backendAuthToken,
-                timeoutSeconds: 10
-            )
-            self.backendReachable = healthy
-        }
-    }
-
     // MARK: - Work Items
 
     func addWorkItem(title: String, body: String, category: WorkItemCategory = .note, sourceConversationId: UUID? = nil) {
@@ -471,9 +459,15 @@ final class ChatViewModel: ObservableObject {
         let requestStartedAt = Date()
         var initialSteps: [ActivityLogStep] = []
 
-        // Record real document extraction steps for any attached files
         for att in userMessage.attachments {
-            if let text = att.extractedText, !text.isEmpty {
+            if att.kind == .image {
+                initialSteps.append(ActivityLogStep(
+                    title: "Prepared image \(att.fileName)",
+                    detail: "\(att.imageWidth ?? 0)×\(att.imageHeight ?? 0) · \(att.formattedSize)",
+                    startedAt: requestStartedAt,
+                    completedAt: requestStartedAt
+                ))
+            } else if let text = att.extractedText, !text.isEmpty {
                 initialSteps.append(ActivityLogStep(
                     title: "Read \(att.fileName)",
                     detail: att.extractionNote ?? "\(text.count) characters extracted",
@@ -490,8 +484,7 @@ final class ChatViewModel: ObservableObject {
             }
         }
 
-        let sendingStep = ActivityLogStep(title: "Sending request to FABLE backend", startedAt: requestStartedAt)
-        initialSteps.append(sendingStep)
+        initialSteps.append(ActivityLogStep(title: "Connecting to \(settingsStore.settings.geminiModel)", startedAt: requestStartedAt))
 
         let assistantMessage = ChatMessage(
             conversationId: conversationId,
@@ -506,10 +499,12 @@ final class ChatViewModel: ObservableObject {
         persistNow()
 
         let promptWithContext = buildAugmentedPrompt(from: userMessage)
+        let imageParts = loadImageParts(from: userMessage.attachments)
         let history = buildHistory(for: conversationId, excludingIds: [userMessage.id, assistantMessage.id])
         let options = AIRequestOptions(
-            endpointURL: settingsStore.resolvedEndpointURL,
-            authToken: settingsStore.backendAuthToken,
+            apiKey: settingsStore.geminiAPIKey,
+            modelName: settingsStore.settings.geminiModel,
+            systemInstruction: buildSystemInstruction(),
             contextWindowLimit: settingsStore.settings.contextWindowLimit,
             timeoutSeconds: TimeInterval(settingsStore.settings.requestTimeoutSeconds),
             preferStreaming: settingsStore.settings.streamingEnabled
@@ -519,8 +514,9 @@ final class ChatViewModel: ObservableObject {
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let finalReply = try await self.aiService.sendMessage(
+                let rawReply = try await self.aiService.sendMessage(
                     prompt: promptWithContext,
+                    images: imageParts,
                     history: history,
                     options: options
                 ) { event in
@@ -529,10 +525,26 @@ final class ChatViewModel: ObservableObject {
                     }
                 }
 
+                let parsed = Self.parseStructuredBlocks(from: rawReply)
                 let finishedAt = Date()
                 let elapsed = max(1, Int(finishedAt.timeIntervalSince(requestStartedAt).rounded()))
+
                 self.updateMessage(assistantId, in: conversationId) { msg in
-                    msg.content = finalReply
+                    msg.content = parsed.cleanText
+                    msg.chartData = parsed.chart
+                    msg.interactiveCard = parsed.choices
+                    msg.infoGroup = parsed.infoGroup
+                    msg.sources = parsed.sources
+                    msg.flowDiagram = parsed.flowDiagram
+                    if self.selectedMode == .task, !parsed.cleanText.isEmpty {
+                        let taskTitle = userMessage.content.split(separator: " ").prefix(7).joined(separator: " ")
+                        self.addWorkItem(
+                            title: taskTitle.isEmpty ? "Completed Task" : String(taskTitle),
+                            body: parsed.cleanText,
+                            category: .task,
+                            sourceConversationId: conversationId
+                        )
+                    }
                     msg.status = .completed
                     msg.errorMessage = nil
                     msg.elapsedSeconds = elapsed
@@ -542,12 +554,11 @@ final class ChatViewModel: ObservableObject {
                     }
                     msg.activitySteps.append(ActivityLogStep(
                         title: "Response completed",
-                        detail: "Received \(finalReply.count) characters",
+                        detail: "Received \(parsed.cleanText.count) characters",
                         startedAt: finishedAt,
                         completedAt: finishedAt
                     ))
                 }
-                self.backendReachable = true
             } catch let error as AIServiceError where error == .cancelled {
                 self.updateMessage(assistantId, in: conversationId) { msg in
                     msg.status = .cancelled
@@ -588,8 +599,8 @@ final class ChatViewModel: ObservableObject {
                     last.completedAt = now
                     msg.activitySteps.append(last)
                 }
-                if msg.activitySteps.last?.title != "Waiting for server response" {
-                    msg.activitySteps.append(ActivityLogStep(title: "Waiting for server response", startedAt: now))
+                if msg.activitySteps.last?.title != "Waiting for Gemini" {
+                    msg.activitySteps.append(ActivityLogStep(title: "Waiting for Gemini", startedAt: now))
                 }
             case .receivingChunk(let partial):
                 msg.status = .receiving
@@ -598,8 +609,8 @@ final class ChatViewModel: ObservableObject {
                     last.completedAt = now
                     msg.activitySteps.append(last)
                 }
-                if msg.activitySteps.last?.title != "Receiving response" {
-                    msg.activitySteps.append(ActivityLogStep(title: "Receiving response", startedAt: now))
+                if msg.activitySteps.last?.title != "Articulating response" {
+                    msg.activitySteps.append(ActivityLogStep(title: "Articulating response", startedAt: now))
                 }
             case .completed:
                 break
@@ -607,13 +618,55 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    private func buildSystemInstruction() -> String {
+        var parts: [String] = [
+            "You are FABLE, a sharp, helpful personal AI assistant on iOS. You can use clean Markdown tables (| Col1 | Col2 |) and stacked spec cards via [FABLE_CARDS: {\"heading\":\"...\",\"items\":[{\"icon\":\"sparkles\",\"title\":\"...\",\"detail\":\"...\"}]}] when summarizing structured technologies or components, [FABLE_FLOW: {"steps":[{"title":"Step","subtitle":"Detail"}],"splitRow":[{"title":"Branch A","subtitle":"Sub"},{"title":"Branch B","subtitle":"Sub"}],"caption":"Caption"}] for architecture/process diagrams, and [STATUS:Label|green] or [STATUS:Label|red] inside Markdown table cells."
+        ]
+
+        let userName = settingsStore.settings.userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !userName.isEmpty {
+            parts.append("The user's name is \(userName).")
+        }
+
+        let custom = settingsStore.settings.customInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !custom.isEmpty {
+            parts.append("User custom instructions:\n\(custom)")
+        }
+
+        for skill in FableSkill.catalog where settingsStore.settings.enabledSkillIds.contains(skill.id) {
+            parts.append(skill.instructionFragment)
+        }
+
+        let installedPlugins = FablePlugin.catalog.filter { settingsStore.settings.installedPluginIds.contains($0.id) }
+        if !installedPlugins.isEmpty {
+            let names = installedPlugins.map(\.name).joined(separator: ", ")
+            parts.append("Installed user plugins: \(names). Help draft structured outputs tailored to these tools when @-mentioned.")
+        }
+
+        if !settingsStore.customConnectors.isEmpty {
+            let connList = settingsStore.customConnectors.map { "\($0.name) (\($0.mcpURL))" }.joined(separator: ", ")
+            parts.append("Configured MCP connectors: \(connList).")
+        }
+
+        return parts.joined(separator: "\n\n")
+    }
+
+    private func loadImageParts(from attachments: [AttachmentItem]) -> [AIImagePart] {
+        attachments.compactMap { att in
+            guard att.kind == .image else { return nil }
+            let url = attachmentManager.fileURL(for: att)
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return AIImagePart(mimeType: att.mimeType, data: data)
+        }
+    }
+
     private func buildAugmentedPrompt(from message: ChatMessage) -> String {
         var sections: [String] = []
         if thinkHarderEnabled {
-            sections.append("[Mode: Deep Reasoning]")
+            sections.append("[Mode: Deep Reasoning — think step by step and be thorough]")
         }
         if selectedMode == .task {
-            sections.append("[Mode: Task Execution]")
+            sections.append("[Mode: Task Execution — provide clear actionable steps]")
         }
         sections.append(message.content)
 
@@ -635,6 +688,101 @@ final class ChatViewModel: ObservableObject {
             }
             return AIHistoryMessage(role: msg.role.rawValue, content: msg.content)
         }
+    }
+
+    struct ParsedBlocks {
+        let cleanText: String
+        let chart: FableChartData?
+        let choices: InteractiveChoiceCard?
+        let infoGroup: FableInfoGroup?
+        let sources: [FableSourceBadge]
+        let flowDiagram: FableFlowDiagram?
+    }
+
+    static func parseStructuredBlocks(from raw: String) -> ParsedBlocks {
+        var text = raw
+        var parsedChart: FableChartData?
+        var parsedChoices: InteractiveChoiceCard?
+        var parsedInfoGroup: FableInfoGroup?
+        var parsedSources: [FableSourceBadge] = []
+        var parsedFlow: FableFlowDiagram?
+
+        if let chartRange = text.range(of: #"\[FABLE_CHART:\s*(\{[\s\S]*?\})\s*\]"#, options: .regularExpression) {
+            let match = String(text[chartRange])
+            if let braceStart = match.firstIndex(of: "{"),
+               let braceEnd = match.lastIndex(of: "}") {
+                let jsonStr = String(match[braceStart...braceEnd])
+                if let data = jsonStr.data(using: .utf8),
+                   let decoded = try? JSONDecoder().decode(FableChartData.self, from: data) {
+                    parsedChart = decoded
+                }
+            }
+            text.removeSubrange(chartRange)
+        }
+
+        if let choiceRange = text.range(of: #"\[FABLE_CHOICES:\s*(\{[\s\S]*?\})\s*\]"#, options: .regularExpression) {
+            let match = String(text[choiceRange])
+            if let braceStart = match.firstIndex(of: "{"),
+               let braceEnd = match.lastIndex(of: "}") {
+                let jsonStr = String(match[braceStart...braceEnd])
+                if let data = jsonStr.data(using: .utf8),
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let prompt = obj["prompt"] as? String,
+                   let opts = obj["options"] as? [String], !opts.isEmpty {
+                    parsedChoices = InteractiveChoiceCard(prompt: prompt, options: opts, selectedOption: nil, isSubmitted: false)
+                }
+            }
+            text.removeSubrange(choiceRange)
+        }
+
+        if let cardsRange = text.range(of: #"\[FABLE_CARDS:\s*(\{[\s\S]*?\})\s*\]"#, options: .regularExpression) {
+            let match = String(text[cardsRange])
+            if let braceStart = match.firstIndex(of: "{"),
+               let braceEnd = match.lastIndex(of: "}") {
+                let jsonStr = String(match[braceStart...braceEnd])
+                if let data = jsonStr.data(using: .utf8),
+                   let decoded = try? JSONDecoder().decode(FableInfoGroup.self, from: data) {
+                    parsedInfoGroup = decoded
+                }
+            }
+            text.removeSubrange(cardsRange)
+        }
+
+        if let srcRange = text.range(of: #"\[FABLE_SOURCES:\s*(\[[\s\S]*?\])\s*\]"#, options: .regularExpression) {
+            let match = String(text[srcRange])
+            if let arrStart = match.firstIndex(of: "["),
+               let arrEnd = match.lastIndex(of: "]") {
+                let jsonStr = String(match[arrStart...arrEnd])
+                if let data = jsonStr.data(using: .utf8),
+                   let decoded = try? JSONDecoder().decode([FableSourceBadge].self, from: data) {
+                    parsedSources = decoded
+                }
+            }
+            text.removeSubrange(srcRange)
+        }
+
+
+        if let flowRange = text.range(of: #"\[FABLE_FLOW:\s*(\{[\s\S]*?\})\s*\]"#, options: .regularExpression) {
+            let match = String(text[flowRange])
+            if let braceStart = match.firstIndex(of: "{"),
+               let braceEnd = match.lastIndex(of: "}") {
+                let jsonStr = String(match[braceStart...braceEnd])
+                if let data = jsonStr.data(using: .utf8),
+                   let decoded = try? JSONDecoder().decode(FableFlowDiagram.self, from: data) {
+                    parsedFlow = decoded
+                }
+            }
+            text.removeSubrange(flowRange)
+        }
+
+        return ParsedBlocks(
+            cleanText: text.trimmingCharacters(in: .whitespacesAndNewlines),
+            chart: parsedChart,
+            choices: parsedChoices,
+            infoGroup: parsedInfoGroup,
+            sources: parsedSources,
+            flowDiagram: parsedFlow
+        )
     }
 
     private var activeConversationIndex: Int? {

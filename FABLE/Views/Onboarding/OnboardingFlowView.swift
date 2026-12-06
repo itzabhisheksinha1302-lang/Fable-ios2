@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Two-step onboarding matching the hand-drawn mockups (Scanned Documents-1.pdf):
-/// Step 1: Welcome sheet with top emblem, heading, 3 feature rows, and blue CTA pill.
-/// Step 2: "What should Fable call you?" with grey pill input and blue CTA pill.
+/// Two-step onboarding matching iOS 27 splash/welcome screens (Screenshot_20261206-100552.jpg & 100640.jpg):
+/// Left-aligned bold title, unboxed vibrant blue SF Symbols, bottom-to-up sweep, and solid blue Continue pill.
 struct OnboardingFlowView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var step: Int = 0
@@ -15,56 +14,55 @@ struct OnboardingFlowView: View {
 
             if step == 0 {
                 welcomeSheet
-                    .transition(.opacity.combined(with: .move(edge: .leading)))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 namePromptSheet
-                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.36, dampingFraction: 0.84), value: step)
+        .animation(FableMotion.sheetBouncy, value: step)
     }
 
     private var welcomeSheet: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 36)
+            Spacer(minLength: 28)
 
-            VStack(spacing: 28) {
-                // Sheet drag handle
-                Capsule()
-                    .fill(Color.primary.opacity(0.16))
-                    .frame(width: 38, height: 5)
-                    .padding(.top, 12)
-
-                // Top circular symbol matching sketch
-                ZStack {
-                    Circle()
-                        .fill(FablePalette.blue.opacity(0.12))
-                        .frame(width: 78, height: 78)
-                    FableMark(strokeOnly: true, lineWidth: 2.3)
-                        .frame(width: 38, height: 38)
+            VStack(alignment: .leading, spacing: 26) {
+                HStack {
+                    Spacer()
+                    Capsule()
+                        .fill(Color.primary.opacity(0.18))
+                        .frame(width: 38, height: 5)
+                    Spacer()
                 }
-                .accessibilityHidden(true)
+                .padding(.top, 12)
 
-                Text("Welcome to Fable!")
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
+                VStack(alignment: .leading, spacing: 10) {
+                    FableMark()
+                        .frame(width: 40, height: 40)
+                        .accessibilityHidden(true)
+
+                    Text("What's New in Fable")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundColor(.primary)
+                }
+                .padding(.horizontal, 26)
 
                 VStack(alignment: .leading, spacing: 22) {
                     featureRow(
-                        symbol: "bolt.horizontal.circle",
-                        title: "Offline-First Workspace",
-                        detail: "Read saved chats, write drafts, and organize your work anytime—even without internet."
+                        symbol: "sparkles",
+                        title: "Intelligent Conversations",
+                        detail: "Stream Gemini responses in real time with editorial typography, inline charts, and structured cards."
                     )
                     featureRow(
-                        symbol: "lock.shield",
-                        title: "Your Own AI Backend",
-                        detail: "Connects only to your configured HTTPS inference server with zero embedded third-party keys."
+                        symbol: "square.grid.2x2",
+                        title: "Auto-Generated Work Bento",
+                        detail: "Tasks and research completed by Fable are organized automatically in your offline Work workspace."
                     )
                     featureRow(
-                        symbol: "doc.text.magnifyingglass",
-                        title: "Real Document & Media Tools",
-                        detail: "Extract text locally from PDF, TXT, and DOCX files and compress photos safely for older iPhones."
+                        symbol: "puzzlepiece.extension",
+                        title: "Plugins, Skills & Connectors",
+                        detail: "Connect external tools in Safari and customize Fable's behavior with your Keychain-secured API key."
                     )
                 }
                 .padding(.horizontal, 26)
@@ -72,14 +70,16 @@ struct OnboardingFlowView: View {
                 Spacer(minLength: 16)
 
                 Button {
-                    step = 1
+                    withAnimation(FableMotion.sheetBouncy) {
+                        step = 1
+                    }
                 } label: {
                     Text("Continue")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .fablePrimaryPill(radius: 26)
+                        .frame(height: 50)
+                        .fablePrimaryPill()
                 }
                 .buttonStyle(FablePressStyle())
                 .padding(.horizontal, 24)
@@ -96,19 +96,19 @@ struct OnboardingFlowView: View {
     private func featureRow(symbol: String, title: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 16) {
             Image(systemName: symbol)
-                .font(.system(size: 20, weight: .medium))
+                .font(.system(size: 23, weight: .regular))
                 .foregroundColor(FablePalette.blue)
-                .frame(width: 42, height: 42)
-                .background(FablePalette.blue.opacity(0.11), in: Circle())
+                .frame(width: 32, height: 32, alignment: .center)
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15.5, weight: .semibold))
                     .foregroundColor(.primary)
                 Text(detail)
                     .font(.system(size: 13.5))
                     .foregroundColor(.secondary)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -116,26 +116,25 @@ struct OnboardingFlowView: View {
 
     private var namePromptSheet: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 36)
+            Spacer(minLength: 28)
 
             VStack(spacing: 24) {
                 Capsule()
-                    .fill(Color.primary.opacity(0.16))
+                    .fill(Color.primary.opacity(0.18))
                     .frame(width: 38, height: 5)
                     .padding(.top, 12)
 
                 Spacer(minLength: 16)
 
-                FableMark(strokeOnly: true, lineWidth: 2.3)
+                FableMark()
                     .frame(width: 52, height: 52)
                     .accessibilityHidden(true)
 
                 Text("What should\nFable call you?")
-                    .font(.system(size: 29, weight: .semibold, design: .rounded))
+                    .font(.system(size: 29, weight: .semibold))
                     .multilineTextAlignment(.center)
                     .foregroundColor(.primary)
 
-                // Grey pill name input matching sketch
                 TextField("Your name", text: $nameInput)
                     .font(.system(size: 16))
                     .multilineTextAlignment(.center)
@@ -146,19 +145,17 @@ struct OnboardingFlowView: View {
                     .onSubmit(finishOnboarding)
                     .padding(.horizontal, 20)
                     .frame(height: 50)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
-                    .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.8))
+                    .fableGlassCapsule()
                     .padding(.horizontal, 28)
                     .accessibilityLabel("Your name")
 
-                // Blue pill CTA matching sketch
                 Button(action: finishOnboarding) {
                     Text(nameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Skip for now" : "Continue")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
-                        .fablePrimaryPill(radius: 25)
+                        .fablePrimaryPill()
                 }
                 .buttonStyle(FablePressStyle())
                 .padding(.horizontal, 28)

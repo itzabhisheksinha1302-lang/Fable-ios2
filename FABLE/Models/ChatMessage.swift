@@ -24,8 +24,6 @@ enum MessageStatus: String, Codable, Equatable {
         }
     }
 
-    /// Human-readable status verb matching the hand-drawn mockups,
-    /// strictly driven by the real network/request lifecycle state.
     var activeLabel: String {
         switch self {
         case .queued: return "Queued..."
@@ -73,6 +71,50 @@ struct InteractiveChoiceCard: Codable, Equatable {
     var isSubmitted: Bool
 }
 
+struct ChartPoint: Codable, Equatable, Identifiable {
+    var id: String { label }
+    let label: String
+    let value: Double
+}
+
+struct FableChartData: Codable, Equatable {
+    let title: String
+    let subtitle: String?
+    let kind: String // "bar" or "line"
+    let points: [ChartPoint]
+}
+
+struct FableInfoCardItem: Codable, Equatable, Identifiable {
+    var id: String { title }
+    let icon: String?
+    let title: String
+    let detail: String
+}
+
+struct FableInfoGroup: Codable, Equatable {
+    let heading: String?
+    let items: [FableInfoCardItem]
+}
+
+struct FableSourceBadge: Codable, Equatable, Identifiable {
+    var id: String { title }
+    let title: String
+    let url: String?
+}
+
+
+struct FableFlowStep: Codable, Equatable, Identifiable {
+    var id: String { title }
+    let title: String
+    let subtitle: String?
+}
+
+struct FableFlowDiagram: Codable, Equatable {
+    let steps: [FableFlowStep]
+    let splitRow: [FableFlowStep]?
+    let caption: String?
+}
+
 struct ChatMessage: Identifiable, Codable, Equatable {
     let id: UUID
     let conversationId: UUID
@@ -85,6 +127,10 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var activitySteps: [ActivityLogStep]
     var elapsedSeconds: Int?
     var interactiveCard: InteractiveChoiceCard?
+    var chartData: FableChartData?
+    var infoGroup: FableInfoGroup?
+    var sources: [FableSourceBadge]
+    var flowDiagram: FableFlowDiagram?
 
     init(
         id: UUID = UUID(),
@@ -97,7 +143,11 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         errorMessage: String? = nil,
         activitySteps: [ActivityLogStep] = [],
         elapsedSeconds: Int? = nil,
-        interactiveCard: InteractiveChoiceCard? = nil
+        interactiveCard: InteractiveChoiceCard? = nil,
+        chartData: FableChartData? = nil,
+        infoGroup: FableInfoGroup? = nil,
+        sources: [FableSourceBadge] = [],
+        flowDiagram: FableFlowDiagram? = nil
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -110,6 +160,10 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         self.activitySteps = activitySteps
         self.elapsedSeconds = elapsedSeconds
         self.interactiveCard = interactiveCard
+        self.chartData = chartData
+        self.infoGroup = infoGroup
+        self.sources = sources
+        self.flowDiagram = flowDiagram
     }
 
     var formattedElapsed: String? {

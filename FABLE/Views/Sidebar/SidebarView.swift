@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Slide-out drawer matching the hand-drawn mockup (Scanned Documents.pdf p.2 right):
-/// Top: Fable logo + "Fable" + Search icon.
-/// Middle: Circular-icon nav rows (Home, Work, Settings) + "Chats" section with saved threads.
-/// Bottom: Liquid Glass [Chat] new-chat pill + User Initials circle + Settings icon.
+/// Slide-out drawer with SF Pro typography, circular nav icons for
+/// Home, Work, Plugins, Skills, Connectors, Customise, Settings,
+/// Chats history, and bottom Liquid Glass [Chat] pill + User Initials.
 struct SidebarView: View {
     @EnvironmentObject private var viewModel: ChatViewModel
     @EnvironmentObject private var settingsStore: SettingsStore
@@ -13,12 +12,11 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Header: Fable logo + title + search button
             HStack(spacing: 10) {
-                FableMark(strokeOnly: true, lineWidth: 2.0)
+                FableMark()
                     .frame(width: 26, height: 26)
                 Text("Fable")
-                    .font(.system(size: 21, weight: .semibold, design: .rounded))
+                    .font(.system(size: 21, weight: .semibold))
                 Spacer()
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -30,45 +28,53 @@ struct SidebarView: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundColor(.primary)
                         .frame(width: 34, height: 34)
-                        .background(Color.primary.opacity(0.06), in: Circle())
+                        .fableGlassCircle()
                 }
                 .accessibilityLabel("Search conversations")
             }
             .padding(.horizontal, 18)
-            .padding(.top, 58)
-            .padding(.bottom, 14)
+            .padding(.top, 56)
+            .padding(.bottom, 12)
 
             if showingSearchField {
                 TextField("Search chats...", text: $viewModel.sidebarSearchQuery)
                     .font(.system(size: 14))
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
+                    .fableGlassCapsule()
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 10)
             }
 
-            // Navigation list with circular icons matching sketch
-            VStack(spacing: 4) {
+            VStack(spacing: 2) {
                 navRow(title: "Home", symbol: "house", active: router.currentScreen == .home) {
                     router.navigate(to: .home)
                 }
                 navRow(title: "Work", symbol: "square.grid.2x2", active: router.currentScreen == .work) {
                     router.navigate(to: .work)
                 }
-                navRow(title: "Settings", symbol: "gearshape", active: router.currentScreen == .settings) {
-                    router.navigate(to: .settings)
+                navRow(title: "Plugins", symbol: "puzzlepiece.extension", active: isPluginsRoute) {
+                    router.navigate(to: .plugins)
+                }
+                navRow(title: "Skills", symbol: "sparkles", active: router.currentScreen == .skills) {
+                    router.navigate(to: .skills)
+                }
+                navRow(title: "Connectors", symbol: "link", active: router.currentScreen == .connectors) {
+                    router.navigate(to: .connectors)
+                }
+                navRow(title: "Customise", symbol: "slider.horizontal.3", active: router.currentScreen == .customise) {
+                    router.navigate(to: .customise)
                 }
             }
             .padding(.horizontal, 10)
 
-            Divider().opacity(0.35).padding(.vertical, 14)
+            Divider().opacity(0.30).padding(.vertical, 10)
 
             Text("Chats")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(.secondary)
                 .padding(.horizontal, 18)
-                .padding(.bottom, 8)
+                .padding(.bottom, 6)
 
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 4) {
@@ -77,7 +83,7 @@ struct SidebarView: View {
                             .font(.system(size: 13))
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 18)
-                            .padding(.vertical, 12)
+                            .padding(.vertical, 10)
                     } else {
                         ForEach(viewModel.sortedConversations) { conv in
                             conversationRow(conv)
@@ -89,7 +95,6 @@ struct SidebarView: View {
 
             Spacer(minLength: 8)
 
-            // Bottom bar matching sketch: [ Chat ] pill + Initials avatar + Settings icon
             HStack(spacing: 10) {
                 Button {
                     viewModel.createNewConversation()
@@ -118,17 +123,35 @@ struct SidebarView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(.primary)
                         .frame(width: 36, height: 36)
-                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .fableGlassCircle()
                 }
                 .accessibilityLabel("Profile and Settings")
+
+                Button {
+                    router.navigate(to: .settings)
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.primary)
+                        .frame(width: 36, height: 36)
+                        .fableGlassCircle()
+                }
+                .accessibilityLabel("Settings")
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 28)
+            .padding(.bottom, 26)
             .padding(.top, 10)
         }
         .frame(width: min(UIScreen.main.bounds.width * 0.80, 310))
         .background(.regularMaterial)
         .ignoresSafeArea()
+    }
+
+    private var isPluginsRoute: Bool {
+        switch router.currentScreen {
+        case .plugins, .pluginDetail: return true
+        default: return false
+        }
     }
 
     private func navRow(title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
@@ -139,7 +162,7 @@ struct SidebarView: View {
                     .foregroundColor(active ? FablePalette.blue : .primary)
                     .frame(width: 30, height: 30)
                     .background(
-                        active ? FablePalette.blue.opacity(0.14) : Color.primary.opacity(0.06),
+                        active ? FablePalette.blue.opacity(0.15) : Color.primary.opacity(0.07),
                         in: Circle()
                     )
                 Text(title)
@@ -148,8 +171,8 @@ struct SidebarView: View {
                 Spacer()
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(active ? Color.primary.opacity(0.05) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.vertical, 7)
+            .background(active ? Color.primary.opacity(0.06) : Color.clear, in: Capsule())
         }
         .buttonStyle(FablePressStyle())
     }
@@ -178,8 +201,8 @@ struct SidebarView: View {
                 Spacer()
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(isSelected ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.vertical, 9)
+            .background(isSelected ? Color.primary.opacity(0.08) : Color.clear, in: Capsule())
         }
         .buttonStyle(.plain)
         .contextMenu {

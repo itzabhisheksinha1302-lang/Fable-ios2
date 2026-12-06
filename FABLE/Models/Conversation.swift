@@ -19,6 +19,7 @@ struct Conversation: Identifiable, Codable, Equatable {
     var updatedAt: Date
     var isPinned: Bool
     var isLocked: Bool
+    var isTemporary: Bool
     var mode: ConversationMode
     var draftText: String
     var messages: [ChatMessage]
@@ -30,6 +31,7 @@ struct Conversation: Identifiable, Codable, Equatable {
         updatedAt: Date = Date(),
         isPinned: Bool = false,
         isLocked: Bool = false,
+        isTemporary: Bool = false,
         mode: ConversationMode = .chat,
         draftText: String = "",
         messages: [ChatMessage] = []
@@ -40,6 +42,7 @@ struct Conversation: Identifiable, Codable, Equatable {
         self.updatedAt = updatedAt
         self.isPinned = isPinned
         self.isLocked = isLocked
+        self.isTemporary = isTemporary
         self.mode = mode
         self.draftText = draftText
         self.messages = messages

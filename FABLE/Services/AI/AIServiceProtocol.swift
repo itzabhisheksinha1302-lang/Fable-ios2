@@ -5,22 +5,13 @@ struct AIHistoryMessage: Codable, Equatable {
     let content: String
 }
 
-struct AIRequestPayload: Codable, Equatable {
-    let message: String
-    let history: [AIHistoryMessage]
-}
-
-struct AIResponsePayload: Codable, Equatable {
-    let reply: String
-}
-
-struct AIErrorPayload: Codable, Equatable {
-    let error: String?
+struct AIImagePart: Equatable {
+    let mimeType: String
+    let data: Data
 }
 
 enum AIServiceError: LocalizedError, Equatable {
-    case endpointNotConfigured
-    case insecureEndpoint
+    case apiKeyNotConfigured
     case offline
     case duplicateRequest
     case cancelled
@@ -32,10 +23,8 @@ enum AIServiceError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .endpointNotConfigured:
-            return "No FABLE AI backend endpoint is configured. Add your HTTPS server URL in Settings or build configuration."
-        case .insecureEndpoint:
-            return "The configured AI endpoint must use HTTPS."
+        case .apiKeyNotConfigured:
+            return "Add your Gemini API key in Settings to start generating responses."
         case .offline:
             return "You're offline. Your message is saved locally and can be retried once you reconnect."
         case .duplicateRequest:
@@ -43,13 +32,13 @@ enum AIServiceError: LocalizedError, Equatable {
         case .cancelled:
             return "Generation was cancelled."
         case .timeout:
-            return "The AI server timed out before replying. Tap Retry to try again."
+            return "The AI request timed out before completing. Tap Retry to try again."
         case .serverError(let code, let message):
-            return message.isEmpty ? "Server error (HTTP \(code))." : message
+            return message.isEmpty ? "API error (HTTP \(code))." : message
         case .malformedResponse:
-            return "The AI server returned an invalid or malformed JSON response."
+            return "The AI service returned an unexpected or malformed JSON response."
         case .emptyResponse:
-            return "The AI server returned an empty reply."
+            return "The AI service returned an empty reply."
         case .networkFailure(let detail):
             return "Network error: \(detail)"
         }
@@ -75,23 +64,26 @@ enum AILifecycleEvent: Equatable {
 }
 
 struct AIRequestOptions: Equatable {
-    let endpointURL: URL?
-    let authToken: String?
+    let apiKey: String?
+    let modelName: String
+    let systemInstruction: String?
     let contextWindowLimit: Int
     let timeoutSeconds: TimeInterval
     let preferStreaming: Bool
     let maxRetries: Int
 
     init(
-        endpointURL: URL?,
-        authToken: String? = nil,
+        apiKey: String?,
+        modelName: String = "gemini-2.5-flash",
+        systemInstruction: String? = nil,
         contextWindowLimit: Int = 20,
         timeoutSeconds: TimeInterval = 60,
         preferStreaming: Bool = true,
-        maxRetries: Int = 2
+        maxRetries: Int = 1
     ) {
-        self.endpointURL = endpointURL
-        self.authToken = authToken
+        self.apiKey = apiKey
+        self.modelName = modelName
+        self.systemInstruction = systemInstruction
         self.contextWindowLimit = contextWindowLimit
         self.timeoutSeconds = timeoutSeconds
         self.preferStreaming = preferStreaming
@@ -99,15 +91,12 @@ struct AIRequestOptions: Equatable {
     }
 }
 
-/// Provider-independent AI service contract.
-/// Allows swapping the underlying backend or inference provider without touching UI code.
 protocol AIServiceProtocol {
     func sendMessage(
         prompt: String,
+        images: [AIImagePart],
         history: [AIHistoryMessage],
         options: AIRequestOptions,
         onEvent: @escaping @Sendable (AILifecycleEvent) -> Void
     ) async throws -> String
-
-    func checkBackendHealth(endpointURL: URL, authToken: String?, timeoutSeconds: TimeInterval) async -> Bool
 }

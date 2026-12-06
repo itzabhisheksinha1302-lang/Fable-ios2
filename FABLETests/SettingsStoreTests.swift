@@ -29,26 +29,26 @@ final class SettingsStoreTests: XCTestCase {
         super.tearDown()
     }
 
-    func testSettingsPersistAcrossInstances() throws {
+    func testSettingsAndAPIKeyPersistAcrossInstances() {
         let keychain = InMemoryKeychain()
-        let store1 = SettingsStore(defaults: defaults, keychain: keychain, infoDictionaryProvider: { [:] })
+        let store1 = SettingsStore(defaults: defaults, keychain: keychain)
         store1.completeOnboarding(withName: "Abhishek")
-        try store1.updateEndpoint("https://ai.fable.example/v1/chat")
+        store1.updateAPIKey("AIzaTestKey123")
+        store1.updateGeminiModel("gemini-2.5-pro")
+        store1.updateResponseFontStyle(.sfPro)
         store1.updateContextWindowLimit(32)
         store1.updateRequestTimeout(90)
+        store1.markPluginInstalled("notion")
 
-        let store2 = SettingsStore(defaults: defaults, keychain: keychain, infoDictionaryProvider: { [:] })
+        let store2 = SettingsStore(defaults: defaults, keychain: keychain)
         XCTAssertTrue(store2.settings.hasCompletedOnboarding)
         XCTAssertEqual(store2.settings.userName, "Abhishek")
-        XCTAssertEqual(store2.resolvedEndpointURL?.absoluteString, "https://ai.fable.example/v1/chat")
+        XCTAssertTrue(store2.hasAPIKeyConfigured)
+        XCTAssertEqual(store2.geminiAPIKey, "AIzaTestKey123")
+        XCTAssertEqual(store2.settings.geminiModel, "gemini-2.5-pro")
+        XCTAssertEqual(store2.settings.responseFontStyle, .sfPro)
         XCTAssertEqual(store2.settings.contextWindowLimit, 32)
         XCTAssertEqual(store2.settings.requestTimeoutSeconds, 90)
-    }
-
-    func testInsecureRemoteHTTPRejected() {
-        let store = SettingsStore(defaults: defaults, keychain: InMemoryKeychain(), infoDictionaryProvider: { [:] })
-        XCTAssertThrowsError(try store.updateEndpoint("http://remote.example.com/v1/chat")) { error in
-            XCTAssertEqual(error as? EndpointValidationError, .insecureScheme)
-        }
+        XCTAssertTrue(store2.settings.installedPluginIds.contains("notion"))
     }
 }

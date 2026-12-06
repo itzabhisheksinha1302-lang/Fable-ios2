@@ -1,28 +1,41 @@
 import Foundation
 
+enum ResponseFontStyle: String, Codable, CaseIterable, Equatable {
+    case serif = "Serif (Editorial)"
+    case sfPro = "SF Pro"
+}
+
 struct AppSettings: Codable, Equatable {
     var userName: String
     var hasCompletedOnboarding: Bool
-    /// Configurable HTTPS AI backend endpoint (separate from user-facing preferences,
-    /// editable in Settings or injected via build config FABLE_AI_ENDPOINT).
-    var customEndpointURL: String
-    /// Maximum number of recent messages included as context history per request.
+    var geminiModel: String
+    var customInstructions: String
+    var responseFontStyle: ResponseFontStyle
     var contextWindowLimit: Int
-    /// Whether to request Server-Sent Events streaming when supported by the backend.
     var streamingEnabled: Bool
-    /// Request timeout in seconds (bounded between 15 and 180).
     var requestTimeoutSeconds: Int
-    /// Whether Think Harder mode is enabled by default for new messages.
     var thinkHarderDefault: Bool
+    var installedPluginIds: Set<String>
+    var enabledSkillIds: Set<String>
+
+    static let availableModels: [String] = [
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-2.0-flash"
+    ]
 
     static let defaultSettings = AppSettings(
         userName: "",
         hasCompletedOnboarding: false,
-        customEndpointURL: "",
+        geminiModel: "gemini-2.5-flash",
+        customInstructions: "",
+        responseFontStyle: .serif,
         contextWindowLimit: 20,
         streamingEnabled: true,
         requestTimeoutSeconds: 60,
-        thinkHarderDefault: false
+        thinkHarderDefault: false,
+        installedPluginIds: [],
+        enabledSkillIds: ["structured-brief", "visual-charts"]
     )
 
     var displayInitials: String {

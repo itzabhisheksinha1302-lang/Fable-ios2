@@ -1,9 +1,8 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Root coordinator view presenting Splash -> Onboarding -> Main FABLE Shell
-/// with the exact Liquid Glass top bar ([=] | [Chat Name / Fable AI] | [compose | :])
-/// and floating popovers/sheets matching the hand-drawn mockups.
+/// with Liquid Glass circular/pill top bar and routes for Home, Chat, Work,
+/// Plugins, PluginDetail, Skills, Connectors, Customise, and Settings.
 struct RootView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var viewModel: ChatViewModel
@@ -21,14 +20,14 @@ struct RootView: View {
                     .transition(.opacity)
             } else if !settingsStore.settings.hasCompletedOnboarding {
                 OnboardingFlowView()
-                    .transition(.opacity)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 mainShell
                     .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.28), value: router.showingSplash)
-        .animation(.easeInOut(duration: 0.28), value: settingsStore.settings.hasCompletedOnboarding)
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: settingsStore.settings.hasCompletedOnboarding)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) {
                 router.showingSplash = false
@@ -79,6 +78,16 @@ struct RootView: View {
                         ChatView()
                     case .work:
                         WorkView()
+                    case .plugins:
+                        PluginsView()
+                    case .pluginDetail(let plugin):
+                        PluginDetailView(plugin: plugin)
+                    case .skills:
+                        SkillsView()
+                    case .connectors:
+                        ConnectorsView()
+                    case .customise:
+                        CustomiseView()
                     case .settings:
                         SettingsView()
                     }
@@ -86,9 +95,8 @@ struct RootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            // Sidebar drawer overlay
             if router.showingSidebar {
-                Color.black.opacity(0.24)
+                Color.black.opacity(0.28)
                     .ignoresSafeArea()
                     .onTapGesture {
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
@@ -102,7 +110,6 @@ struct RootView: View {
                     .zIndex(11)
             }
 
-            // Floating '+' Attachment Popover (bottom-left above composer, matching sketch)
             if router.showingAttachmentPopover {
                 Color.black.opacity(0.10)
                     .ignoresSafeArea()
@@ -133,7 +140,7 @@ struct RootView: View {
                             },
                             onPlugins: {
                                 router.showingAttachmentPopover = false
-                                viewModel.bannerError = "No external plugins are configured. Configure your AI backend in Settings."
+                                router.navigate(to: .plugins)
                             },
                             onToggleThinkHarder: {
                                 viewModel.thinkHarderEnabled.toggle()
@@ -150,7 +157,6 @@ struct RootView: View {
                 .zIndex(13)
             }
 
-            // Floating ':' Chat Menu Popover (top-right, matching sketch)
             if router.showingChatMenuPopover {
                 Color.black.opacity(0.10)
                     .ignoresSafeArea()
@@ -213,11 +219,10 @@ struct RootView: View {
                 .zIndex(15)
             }
 
-            // Expandable Activity Sheet (bottom sheet matching sketch p.3)
             if router.showingActivitySheet,
                let msgId = router.inspectingActivityMessageId,
                let msg = viewModel.activeConversation?.messages.first(where: { $0.id == msgId }) {
-                Color.black.opacity(0.20)
+                Color.black.opacity(0.22)
                     .ignoresSafeArea()
                     .onTapGesture { router.showingActivitySheet = false }
                     .zIndex(16)
@@ -240,8 +245,6 @@ struct RootView: View {
         .animation(.spring(response: 0.32, dampingFraction: 0.84), value: router.showingActivitySheet)
     }
 
-    /// Top Liquid Glass bar matching the exact hand-drawn mockup:
-    /// Left: circular [=] button | Center: [Chat Name / Fable AI] pill | Right: [compose | :] dual pill
     private var topBar: some View {
         HStack(spacing: 10) {
             Button {
@@ -250,18 +253,15 @@ struct RootView: View {
                     router.showingSidebar = true
                 }
             } label: {
-                Image(systemName: "line.2.horizontal.decrease")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.primary)
+                FableMenuIcon()
                     .frame(width: 42, height: 42)
-                    .fableGlassCapsule()
+                    .fableGlassCircle()
             }
             .buttonStyle(FablePressStyle())
             .accessibilityLabel("Open navigation sidebar")
 
             Spacer(minLength: 4)
 
-            // Center title pill (shown on Chat or when an active chat exists)
             Button {
                 if viewModel.activeConversation != nil {
                     router.currentScreen = .chat
@@ -280,7 +280,7 @@ struct RootView: View {
                             .foregroundColor(.secondary)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
                 .frame(height: 40)
                 .frame(maxWidth: 185)
                 .fableGlassCapsule()
@@ -290,8 +290,20 @@ struct RootView: View {
 
             Spacer(minLength: 4)
 
-            // Right dual Liquid Glass pill: [compose | :]
             HStack(spacing: 2) {
+                if router.currentScreen == .home {
+                    Button {
+                        viewModel.createNewConversation(temporary: true)
+                        router.navigate(to: .chat)
+                    } label: {
+                        Image(systemName: "eye.slash")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.primary)
+                            .frame(width: 34, height: 40)
+                    }
+                    .accessibilityLabel("Start temporary chat")
+                }
+
                 Button {
                     viewModel.createNewConversation()
                     router.navigate(to: .chat)

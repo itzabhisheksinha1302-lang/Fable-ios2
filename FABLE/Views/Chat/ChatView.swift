@@ -1,15 +1,24 @@
 import SwiftUI
 
-/// Active conversation view matching the hand-drawn mockups (Scanned Documents.pdf p.3 & p.4):
-/// User bubbles on right, Fable animated lifecycle header ("Working..."/"Fabricating..."/"Articulating...")
-/// or completed "Worked for Xm Ys >" on left, interactive choice cards, context actions, and Find-in-chat.
+/// Active conversation view with Editorial Serif / SF Pro AI responses,
+/// Markdown tables, stacked info cards, source pills, virtual graphs,
+/// floating scroll-to-bottom button, and full-screen image viewer.
 struct ChatView: View {
     @EnvironmentObject private var viewModel: ChatViewModel
+    @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var networkMonitor: NetworkMonitor
 
+    @State private var fullScreenImage: UIImage?
+    @State private var pendingQuizSelections: [UUID: String] = [:]
+    @State private var showScrollToBottomButton = false
+
     var body: some View {
         VStack(spacing: 0) {
+            if viewModel.activeConversation?.isTemporary == true {
+                temporaryBanner
+            }
+
             if !networkMonitor.isOnline {
                 offlineBanner
             }
@@ -23,39 +32,72 @@ struct ChatView: View {
             } else {
                 messagesList
             }
-
-            if let error = viewModel.bannerError {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 12))
-                        .foregroundColor(.orange)
-                    Text(error)
-                        .font(.system(size: 12))
-                        .foregroundColor(.primary)
-                        .lineLimit(2)
-                    Spacer()
-                    Button {
-                        viewModel.bannerError = nil
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.secondary)
-                    }
-                    .accessibilityLabel("Dismiss error")
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .fableGlass(radius: 16, tint: .orange)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 6)
-            }
-
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if !viewModel.isActiveConversationLockedOut {
-                ComposerView(onSend: {
-                    viewModel.sendDraft()
-                })
+                VStack(spacing: 6) {
+                    if let error = viewModel.bannerError {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12))
+                                .foregroundColor(.orange)
+                            Text(error)
+                                .font(.system(size: 12))
+                                .foregroundColor(.primary)
+                                .lineLimit(2)
+                            Spacer()
+                            Button {
+                                viewModel.bannerError = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(.secondary)
+                            }
+                            .accessibilityLabel("Dismiss error")
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .fableGlassCapsule(tint: .orange)
+                        .padding(.horizontal, 14)
+                    }
+
+                    ComposerView(onSend: {
+                        viewModel.sendDraft()
+                    })
+                }
             }
         }
+        .fullScreenCover(isPresented: Binding(
+            get: { fullScreenImage != nil },
+            set: { if !$0 { fullScreenImage = nil } }
+        )) {
+            if let img = fullScreenImage {
+                FullScreenImageViewer(
+                    image: img,
+                    onDismiss: { fullScreenImage = nil },
+                    onShare: {
+                        fullScreenImage = nil
+                        router.presentShare(text: "Shared image from FABLE")
+                    }
+                )
+            }
+        }
+    }
+
+    private var temporaryBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "eye.slash")
+                .font(.system(size: 12, weight: .semibold))
+            Text("Temporary Chat · Not saved to history")
+                .font(.system(size: 12, weight: .medium))
+            Spacer()
+        }
+        .foregroundColor(.secondary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .fableGlassCapsule()
+        .padding(.horizontal, 14)
+        .padding(.bottom, 6)
     }
 
     private var offlineBanner: some View {
@@ -69,7 +111,7 @@ struct ChatView: View {
         .foregroundColor(.secondary)
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .fableGlass(radius: 14)
+        .fableGlassCapsule()
         .padding(.horizontal, 14)
         .padding(.bottom, 6)
     }
@@ -94,7 +136,7 @@ struct ChatView: View {
             .font(.system(size: 13.5, weight: .semibold))
             .foregroundColor(FablePalette.blue)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .fableGlassCapsule()
         .padding(.horizontal, 14)
@@ -108,7 +150,7 @@ struct ChatView: View {
                 .font(.system(size: 36))
                 .foregroundColor(.secondary)
             Text("This conversation is locked")
-                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                .font(.system(size: 18, weight: .semibold))
             Button {
                 viewModel.unlockActiveConversation()
             } label: {
@@ -117,7 +159,7 @@ struct ChatView: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 24)
                     .frame(height: 44)
-                    .fablePrimaryPill(radius: 22)
+                    .fablePrimaryPill()
             }
             .buttonStyle(FablePressStyle())
             Spacer()
@@ -127,31 +169,60 @@ struct ChatView: View {
 
     private var messagesList: some View {
         ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 18) {
-                    if viewModel.currentConversationMessages.isEmpty {
-                        Text(viewModel.searchQueryInChat.isEmpty
-                             ? "Send a message to start this conversation."
-                             : "No messages match '\(viewModel.searchQueryInChat)'.")
-                            .font(.system(size: 14))
-                            .foregroundColor(.secondary)
-                            .padding(.top, 48)
-                    } else {
-                        ForEach(viewModel.currentConversationMessages) { message in
-                            messageRow(message)
-                                .id(message.id)
+            ZStack(alignment: .bottom) {
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 18) {
+                        if viewModel.currentConversationMessages.isEmpty {
+                            Text(viewModel.searchQueryInChat.isEmpty
+                                 ? "Send a message to start this conversation."
+                                 : "No messages match '\(viewModel.searchQueryInChat)'.")
+                                .font(.system(size: 14))
+                                .foregroundColor(.secondary)
+                                .padding(.top, 48)
+                        } else {
+                            ForEach(viewModel.currentConversationMessages) { message in
+                                messageRow(message)
+                                    .id(message.id)
+                            }
                         }
+
+                        Color.clear
+                            .frame(height: 1)
+                            .id("BOTTOM_ANCHOR")
+                            .onAppear { showScrollToBottomButton = false }
+                            .onDisappear {
+                                if !viewModel.currentConversationMessages.isEmpty {
+                                    showScrollToBottomButton = true
+                                }
+                            }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 18)
+                }
+                .onChange(of: viewModel.currentConversationMessages.count) { _ in
+                    withAnimation(FableMotion.bouncy) {
+                        proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 18)
-            }
-            .onChange(of: viewModel.currentConversationMessages.count) { _ in
-                if let last = viewModel.currentConversationMessages.last {
-                    withAnimation(.easeOut(duration: 0.22)) {
-                        proxy.scrollTo(last.id, anchor: .bottom)
+
+                // Floating scroll-to-bottom circular Liquid Glass button
+                if showScrollToBottomButton {
+                    Button {
+                        withAnimation(FableMotion.bouncy) {
+                            proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .frame(width: 40, height: 40)
+                            .fableGlassCircle()
                     }
+                    .buttonStyle(FablePressStyle())
+                    .padding(.bottom, 10)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    .accessibilityLabel("Scroll to bottom")
                 }
             }
         }
@@ -178,9 +249,9 @@ struct ChatView: View {
                     .font(.system(size: 15.5))
                     .foregroundColor(.primary)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 15)
+                    .padding(.horizontal, 18)
                     .padding(.vertical, 11)
-                    .fableGlass(radius: 22, tint: FablePalette.blue)
+                    .fableGlassCapsule(tint: FablePalette.blue)
                     .contextMenu { messageContextMenu(message) }
             }
 
@@ -204,10 +275,9 @@ struct ChatView: View {
 
     private func assistantMessageView(_ message: ChatMessage) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Top status / activity header matching hand-drawn mockup
             Button {
                 router.inspectingActivityMessageId = message.id
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                withAnimation(FableMotion.bouncy) {
                     router.showingActivitySheet = true
                 }
             } label: {
@@ -215,7 +285,7 @@ struct ChatView: View {
                     FableActivityMark(isActive: message.status.isInFlight)
                     if message.status.isInFlight {
                         Text(message.status.activeLabel)
-                            .font(.system(size: 14.5, weight: .medium))
+                            .font(.system(size: 14, weight: .medium))
                             .foregroundColor(.primary)
                     } else if let elapsed = message.formattedElapsed {
                         Text("Worked for \(elapsed)")
@@ -237,17 +307,32 @@ struct ChatView: View {
             .accessibilityLabel("Inspect request activity")
 
             if !message.content.isEmpty {
-                Text(message.content)
-                    .font(.system(size: 15.5))
-                    .foregroundColor(.primary)
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contextMenu { messageContextMenu(message) }
+                FableMarkdownView(
+                    text: message.content,
+                    fontStyle: settingsStore.settings.responseFontStyle
+                )
+                .textSelection(.enabled)
+                .contextMenu { messageContextMenu(message) }
+            }
+
+            if let group = message.infoGroup {
+                FableInfoGroupCard(group: group)
+            }
+
+            if let flow = message.flowDiagram {
+                FableFlowDiagramCard(diagram: flow)
+            }
+
+            if let chart = message.chartData {
+                FableChartCard(chart: chart)
             }
 
             if let card = message.interactiveCard {
                 interactiveCardView(card, message: message)
+            }
+
+            if !message.sources.isEmpty {
+                FableSourcesRow(sources: message.sources)
             }
 
             if message.status == .failed || message.status == .cancelled {
@@ -275,27 +360,26 @@ struct ChatView: View {
                         }
                     }
                 }
-                .padding(12)
-                .fableGlass(radius: 16)
+                .padding(14)
+                .fableGlass(radius: 20)
             }
         }
-        .padding(.trailing, 18)
+        .padding(.trailing, 12)
     }
 
     private func interactiveCardView(_ card: InteractiveChoiceCard, message: ChatMessage) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(card.prompt)
-                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                .font(.system(size: 16, weight: .semibold))
 
             ForEach(card.options, id: \.self) { option in
-                let isSelected = card.selectedOption == option
+                let currentPick = card.isSubmitted ? card.selectedOption : pendingQuizSelections[message.id]
+                let isSelected = currentPick == option
                 Button {
                     guard !card.isSubmitted else { return }
-                    viewModel.submitInteractiveChoice(
-                        messageId: message.id,
-                        conversationId: message.conversationId,
-                        option: option
-                    )
+                    withAnimation(FableMotion.snappyBouncy) {
+                        pendingQuizSelections[message.id] = option
+                    }
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -308,16 +392,38 @@ struct ChatView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 11)
                     .background(
-                        isSelected ? FablePalette.blue.opacity(0.12) : Color.primary.opacity(0.05),
+                        isSelected ? FablePalette.blue.opacity(0.14) : Color.primary.opacity(0.06),
                         in: Capsule()
                     )
                 }
                 .buttonStyle(FablePressStyle())
                 .disabled(card.isSubmitted)
             }
+
+            if !card.isSubmitted {
+                Button {
+                    if let choice = pendingQuizSelections[message.id] {
+                        viewModel.submitInteractiveChoice(
+                            messageId: message.id,
+                            conversationId: message.conversationId,
+                            option: choice
+                        )
+                    }
+                } label: {
+                    Text("Submit")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .fablePrimaryPill()
+                }
+                .buttonStyle(FablePressStyle())
+                .disabled(pendingQuizSelections[message.id] == nil)
+                .opacity(pendingQuizSelections[message.id] == nil ? 0.5 : 1.0)
+            }
         }
         .padding(16)
-        .fableGlass(radius: 24)
+        .fableGlass(radius: 26)
     }
 
     private func attachmentsGrid(_ attachments: [AttachmentItem]) -> some View {
@@ -325,16 +431,26 @@ struct ChatView: View {
             Spacer(minLength: 48)
             ForEach(attachments) { att in
                 if att.kind == .image,
-                   let thumb = ImageProcessor.thumbnail(at: viewModel.fileURL(for: att), maxPixelSize: 220) {
-                    Image(uiImage: thumb)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 96, height: 96)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(Color.white.opacity(0.4), lineWidth: 0.8)
-                        )
+                   let thumb = ImageProcessor.thumbnail(at: viewModel.fileURL(for: att), maxPixelSize: 320) {
+                    Button {
+                        if let full = UIImage(contentsOfFile: viewModel.fileURL(for: att).path) {
+                            fullScreenImage = full
+                        } else {
+                            fullScreenImage = thumb
+                        }
+                    } label: {
+                        Image(uiImage: thumb)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 96, height: 96)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(Color.white.opacity(0.45), lineWidth: 0.9)
+                            )
+                    }
+                    .buttonStyle(FablePressStyle())
+                    .accessibilityLabel("View image \(att.fileName) full screen")
                 } else {
                     HStack(spacing: 6) {
                         Image(systemName: att.kind == .pdf ? "doc.richtext" : "doc.text")
@@ -348,9 +464,9 @@ struct ChatView: View {
                                 .foregroundColor(.secondary)
                         }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .fableGlass(radius: 14)
+                    .fableGlassCapsule()
                 }
             }
         }

@@ -1,19 +1,20 @@
 import SwiftUI
 
-/// Launch splash matching the hand-drawn mockup: centered FableMark + "Fable AI".
+/// Launch splash matching the clean horizontal lockup in Screenshot_20261206-101220.jpg:
+/// Fable logo on the left + editorial "Fable" wordmark on the right, centered.
 struct SplashView: View {
     var body: some View {
         ZStack {
             FableAmbientBackground()
-            HStack(spacing: 14) {
-                FableMark(strokeOnly: true, lineWidth: 2.3)
-                    .frame(width: 44, height: 44)
-                Text("Fable AI")
-                    .font(.system(size: 32, weight: .semibold, design: .rounded))
+            HStack(spacing: 12) {
+                FableMark()
+                    .frame(width: 42, height: 42)
+                Text("Fable")
+                    .font(.system(size: 38, weight: .semibold, design: .serif))
                     .foregroundColor(.primary)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Fable AI")
+            .accessibilityLabel("Fable")
         }
     }
 }

@@ -1,38 +1,25 @@
 import Foundation
 import Combine
 
-enum EndpointValidationError: LocalizedError, Equatable {
-    case invalidURL
-    case insecureScheme
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidURL:
-            return "Enter a valid URL (for example, https://api.yourdomain.com/v1/chat)."
-        case .insecureScheme:
-            return "Production endpoints must use HTTPS. Local HTTP is allowed only for localhost/127.0.0.1 in DEBUG builds."
-        }
-    }
-}
-
 final class SettingsStore: ObservableObject {
     @Published private(set) var settings: AppSettings
+    @Published private(set) var customConnectors: [FableConnector]
 
     private let defaults: UserDefaults
     private let storageKey: String
+    private let connectorsKey: String
     private let keychain: KeychainStoring
-    private let infoDictionaryProvider: () -> [String: Any]?
 
     init(
         defaults: UserDefaults = .standard,
-        storageKey: String = "fable.settings.v2",
-        keychain: KeychainStoring = KeychainStore.shared,
-        infoDictionaryProvider: @escaping () -> [String: Any]? = { Bundle.main.infoDictionary }
+        storageKey: String = "fable.settings.v3",
+        connectorsKey: String = "fable.connectors.v1",
+        keychain: KeychainStoring = KeychainStore.shared
     ) {
         self.defaults = defaults
         self.storageKey = storageKey
+        self.connectorsKey = connectorsKey
         self.keychain = keychain
-        self.infoDictionaryProvider = infoDictionaryProvider
 
         if let data = defaults.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
@@ -40,31 +27,27 @@ final class SettingsStore: ObservableObject {
         } else {
             self.settings = .defaultSettings
         }
-    }
 
-    /// Resolves the active AI endpoint URL:
-    /// 1. User-configured endpoint in Settings (validated HTTPS)
-    /// 2. Build-time `FABLE_AI_ENDPOINT` in Info.plist (validated HTTPS)
-    var resolvedEndpointURL: URL? {
-        let custom = settings.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !custom.isEmpty, let url = try? Self.validateEndpoint(custom) {
-            return url
+        if let connData = defaults.data(forKey: connectorsKey),
+           let decodedConns = try? JSONDecoder().decode([FableConnector].self, from: connData) {
+            self.customConnectors = decodedConns
+        } else {
+            self.customConnectors = []
         }
-        if let raw = infoDictionaryProvider()?["FABLE_AI_ENDPOINT"] as? String {
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty, let url = try? Self.validateEndpoint(trimmed) {
-                return url
-            }
-        }
-        return nil
     }
 
-    var isEndpointConfigured: Bool {
-        resolvedEndpointURL != nil
+    var geminiAPIKey: String? {
+        keychain.read(forAccount: KeychainStore.geminiAPIKeyAccount)
     }
 
-    var backendAuthToken: String? {
-        keychain.read(forAccount: KeychainStore.backendAuthTokenAccount)
+    var hasAPIKeyConfigured: Bool {
+        guard let key = geminiAPIKey else { return false }
+        return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func updateAPIKey(_ key: String) {
+        keychain.save(key, forAccount: KeychainStore.geminiAPIKeyAccount)
+        objectWillChange.send()
     }
 
     func updateUserName(_ name: String) {
@@ -79,21 +62,21 @@ final class SettingsStore: ObservableObject {
         persist()
     }
 
-    func updateEndpoint(_ rawURL: String) throws {
-        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            settings.customEndpointURL = ""
-            persist()
-            return
-        }
-        let validated = try Self.validateEndpoint(trimmed)
-        settings.customEndpointURL = validated.absoluteString
+    func updateGeminiModel(_ model: String) {
+        let cleaned = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        settings.geminiModel = cleaned
         persist()
     }
 
-    func updateBackendAuthToken(_ token: String) {
-        keychain.save(token, forAccount: KeychainStore.backendAuthTokenAccount)
-        objectWillChange.send()
+    func updateCustomInstructions(_ text: String) {
+        settings.customInstructions = String(text.prefix(2000))
+        persist()
+    }
+
+    func updateResponseFontStyle(_ style: ResponseFontStyle) {
+        settings.responseFontStyle = style
+        persist()
     }
 
     func updateContextWindowLimit(_ limit: Int) {
@@ -116,27 +99,48 @@ final class SettingsStore: ObservableObject {
         persist()
     }
 
-    func resetAllSettings() {
-        settings = .defaultSettings
-        keychain.delete(forAccount: KeychainStore.backendAuthTokenAccount)
-        defaults.removeObject(forKey: storageKey)
+    func togglePluginInstalled(_ pluginId: String) {
+        if settings.installedPluginIds.contains(pluginId) {
+            settings.installedPluginIds.remove(pluginId)
+        } else {
+            settings.installedPluginIds.insert(pluginId)
+        }
+        persist()
     }
 
-    static func validateEndpoint(_ raw: String) throws -> URL {
-        guard let url = URL(string: raw),
-              let scheme = url.scheme?.lowercased(),
-              let host = url.host, !host.isEmpty else {
-            throw EndpointValidationError.invalidURL
+    func markPluginInstalled(_ pluginId: String) {
+        settings.installedPluginIds.insert(pluginId)
+        persist()
+    }
+
+    func toggleSkillEnabled(_ skillId: String) {
+        if settings.enabledSkillIds.contains(skillId) {
+            settings.enabledSkillIds.remove(skillId)
+        } else {
+            settings.enabledSkillIds.insert(skillId)
         }
-        if scheme == "https" {
-            return url
-        }
-        #if DEBUG
-        if scheme == "http" && (host == "localhost" || host == "127.0.0.1") {
-            return url
-        }
-        #endif
-        throw EndpointValidationError.insecureScheme
+        persist()
+    }
+
+    func addConnector(name: String, mcpURL: String) {
+        let cleanedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedURL = mcpURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedName.isEmpty, !cleanedURL.isEmpty else { return }
+        customConnectors.append(FableConnector(name: cleanedName, mcpURL: cleanedURL, isConnected: true))
+        persistConnectors()
+    }
+
+    func removeConnector(_ id: UUID) {
+        customConnectors.removeAll(where: { $0.id == id })
+        persistConnectors()
+    }
+
+    func resetAllSettings() {
+        settings = .defaultSettings
+        customConnectors = []
+        keychain.delete(forAccount: KeychainStore.geminiAPIKeyAccount)
+        defaults.removeObject(forKey: storageKey)
+        defaults.removeObject(forKey: connectorsKey)
     }
 
     private static func sanitized(_ value: AppSettings) -> AppSettings {
@@ -150,5 +154,10 @@ final class SettingsStore: ObservableObject {
     private func persist() {
         guard let data = try? JSONEncoder().encode(settings) else { return }
         defaults.set(data, forKey: storageKey)
+    }
+
+    private func persistConnectors() {
+        guard let data = try? JSONEncoder().encode(customConnectors) else { return }
+        defaults.set(data, forKey: connectorsKey)
     }
 }
