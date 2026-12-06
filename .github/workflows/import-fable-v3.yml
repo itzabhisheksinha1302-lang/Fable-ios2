@@ -55,7 +55,7 @@ jobs:
                   break
           else:
               raise SystemExit("Expected FABLE system prompt string not found")
-          p.write_text("\\n".join(lines) + "\\n")
+          p.write_text("\n".join(lines) + "\n")
 
       - name: Remove replaced legacy files
         run: |
