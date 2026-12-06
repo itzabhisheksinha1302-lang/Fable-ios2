@@ -43,6 +43,47 @@ jobs:
           test -d "$ROOT/FABLE"
           cp -a "$ROOT"/. .
 
+      - name: Fix AppContainer initialization order
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path("FABLE/App/AppContainer.swift")
+          source = p.read_text()
+          broken = """        let chatVM = self.chatViewModel
+                  outreach.registerBackgroundTasks { title, body in
+                      Task { @MainActor in
+                          chatVM.addWorkItem(title: title, body: body, category: .task)
+                      }
+                  }
+                  self.chatViewModel = ChatViewModel(
+                      aiService: aiClient,
+                      conversationStore: conversationStore,
+                      settingsStore: settingsStore,
+                      networkMonitor: networkMonitor,
+                      attachmentManager: attachmentManager
+                  )"""
+          fixed = """        self.chatViewModel = ChatViewModel(
+                      aiService: aiClient,
+                      conversationStore: conversationStore,
+                      settingsStore: settingsStore,
+                      networkMonitor: networkMonitor,
+                      attachmentManager: attachmentManager
+                  )
+                  let chatVM = self.chatViewModel
+                  outreach.registerBackgroundTasks { title, body in
+                      Task { @MainActor in
+                          chatVM.addWorkItem(title: title, body: body, category: .task)
+                      }
+                  }"""
+          if broken in source:
+              source = source.replace(broken, fixed, 1)
+              p.write_text(source)
+              print("Fixed AppContainer initialization order")
+          elif "let chatVM = self.chatViewModel" in source and source.index("let chatVM = self.chatViewModel") < source.index("self.chatViewModel = ChatViewModel"):
+              raise SystemExit("AppContainer still has invalid initialization order, but source formatting differs; refusing unsafe edit")
+          else:
+              print("AppContainer initialization order already valid")
+
       - name: Repair legacy raw JSON prompt if present
         shell: python
         run: |
