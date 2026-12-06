@@ -1,4 +1,4 @@
-name: Import refreshed FABLE archive and build IPA
+name: Import latest FABLE archive and build IPA
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1KmkhTNHYAbs8uaISWcY49rK8-9ivVoXh&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
+          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1XbkrxdWJ2Z6Xgftp1B_bUU-r-DCqSIK_&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
           unzip -t "$RUNNER_TEMP/Fable-ios2-updated.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
           unzip -q "$RUNNER_TEMP/Fable-ios2-updated.zip" -d "$RUNNER_TEMP/fable-extract"
