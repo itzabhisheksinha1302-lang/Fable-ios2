@@ -120,6 +120,20 @@ jobs:
           else:
               print("No lowerPrompt ordering repair required")
 
+      - name: Fix mismatched glass surface modifier
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path("FABLE/Views/Mascots/MascotChatView.swift")
+          if p.exists():
+              source = p.read_text()
+              old = ".fableGlassSurface(cornerRadius: 22)"
+              new = ".fableGlass(radius: 22)"
+              if old in source:
+                  p.write_text(source.replace(old, new, 1))
+                  print("Fixed glass surface modifier name")
+              else:
+                  print("No mismatched glass surface modifier found")
       - name: Remove replaced legacy files
         run: |
           rm -f FABLE/ContentView.swift
