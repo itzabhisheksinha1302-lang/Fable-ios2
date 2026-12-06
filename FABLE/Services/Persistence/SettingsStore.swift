@@ -165,7 +165,7 @@ final class SettingsStore: ObservableObject {
         copy.userName = String(copy.userName.prefix(60))
         // Auto-migrate deprecated gemini-2.5-flash to gemini-3.5-flash-lite
         if copy.geminiModel == "gemini-2.5-flash" || copy.geminiModel.isEmpty {
-            copy.geminiModel = "gemini-3.5-flash-lite"
+            copy.geminiModel = "gemini-3.8-flash"
         }
         return copy
     }

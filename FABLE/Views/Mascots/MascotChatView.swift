@@ -11,11 +11,13 @@ struct MascotChatView: View {
     @EnvironmentObject private var mascotStore: MascotChatStore
     @EnvironmentObject private var container: AppContainer
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.openURL) private var openURL
 
     @State private var draft = ""
     @State private var currentVerb: MascotVerb = MascotVerb.allCases.randomElement() ?? .playing
     @State private var typingPulse = false
     @State private var showingPlusMenu = false
+    @State private var showingStage = true
     @FocusState private var inputFocused: Bool
 
     private var messages: [MascotMessage] {
@@ -27,7 +29,7 @@ struct MascotChatView: View {
             Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
 
-            if messages.isEmpty {
+            if showingStage {
                 animatedBlankStage
                     .padding(.top, 78)
             } else {
@@ -152,6 +154,8 @@ struct MascotChatView: View {
             .padding(.bottom, 10)
         }
         .onAppear {
+            showingStage = true
+            currentVerb = MascotVerb.allCases.randomElement() ?? .dancing
             mascotStore.markRead(mascot.id)
         }
     }
@@ -206,6 +210,7 @@ struct MascotChatView: View {
             Spacer()
 
             Button {
+                withAnimation(FableMotion.bouncy) { showingStage = false }
                 Task {
                     await mascotStore.triggerProactiveMessage(
                         for: mascot,
@@ -232,6 +237,7 @@ struct MascotChatView: View {
         VStack(alignment: .leading, spacing: 2) {
             plusMenuRow(icon: "sparkles", color: .purple, title: "Message First") {
                 showingPlusMenu = false
+                withAnimation(FableMotion.bouncy) { showingStage = false }
                 Task {
                     await mascotStore.triggerProactiveMessage(
                         for: mascot,
@@ -252,6 +258,12 @@ struct MascotChatView: View {
                 showingPlusMenu = false
                 draft = "Let's draw or brainstorm something fun together!"
                 send()
+            }
+
+            plusMenuRow(icon: "checkmark.shield.fill", color: FablePalette.blue, title: "Approval Card") {
+                showingPlusMenu = false
+                withAnimation(FableMotion.bouncy) { showingStage = false }
+                mascotStore.appendDemoMuseCard(for: mascot, kind: .approval)
             }
 
             plusMenuRow(icon: "brain.head.profile", color: .green, title: "Private Memory") {
@@ -333,19 +345,37 @@ struct MascotChatView: View {
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
 
-            Button {
-                withAnimation(FableMotion.bouncy) {
-                    currentVerb = MascotVerb.allCases.randomElement() ?? .dancing
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(FableMotion.bouncy) {
+                        currentVerb = MascotVerb.allCases.randomElement() ?? .dancing
+                    }
+                } label: {
+                    Text("Switch activity")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(FablePalette.blue)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .fableGlassCapsule()
                 }
-            } label: {
-                Text("Switch activity")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(FablePalette.blue)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .fableGlassCapsule()
+                .buttonStyle(FablePressStyle())
+
+                if !messages.isEmpty {
+                    Button {
+                        withAnimation(FableMotion.bouncy) {
+                            showingStage = false
+                        }
+                    } label: {
+                        Text("History (\(messages.count))")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .fableGlassCapsule()
+                    }
+                    .buttonStyle(FablePressStyle())
+                }
             }
-            .buttonStyle(FablePressStyle())
 
             Spacer()
         }
@@ -379,6 +409,10 @@ struct MascotChatView: View {
                 if !msg.isUser { Spacer(minLength: 56) }
             }
 
+            if let card = msg.actionCard, !msg.isUser {
+                museActionCardView(card, messageId: msg.id)
+            }
+
             if msg.isUser && isLastUser {
                 Text("Delivered")
                     .font(.system(size: 10.5, weight: .medium))
@@ -388,6 +422,128 @@ struct MascotChatView: View {
         }
     }
 
+    @ViewBuilder
+    private func museActionCardView(_ card: MascotActionCard, messageId: UUID) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch card.kind {
+            case .approval:
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.primary)
+                    Text(card.title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                }
+
+                if !card.subtitle.isEmpty {
+                    Text(card.subtitle)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.secondary)
+                }
+
+                if let decision = card.decision {
+                    Text(decision == "allowed" ? "Allowed" : "Denied")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(decision == "allowed" ? .green : .secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                } else {
+                    HStack(spacing: 10) {
+                        Button {
+                            FableHaptics.light()
+                            withAnimation(FableMotion.bouncy) {
+                                mascotStore.resolveActionCard(messageId: messageId, for: mascot, allowed: false)
+                            }
+                        } label: {
+                            Text("Deny")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.primary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .background(Color.primary.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(FablePressStyle())
+
+                        Button {
+                            FableHaptics.success()
+                            withAnimation(FableMotion.bouncy) {
+                                mascotStore.resolveActionCard(messageId: messageId, for: mascot, allowed: true)
+                            }
+                        } label: {
+                            Text("Allow")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .background(FablePalette.blue, in: Capsule())
+                        }
+                        .buttonStyle(FablePressStyle())
+                    }
+                }
+
+            case .document:
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.red)
+                        .frame(width: 30, height: 34)
+                        .overlay(
+                            Text("PDF")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundColor(.white)
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(card.title)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                        if !card.subtitle.isEmpty {
+                            Text(card.subtitle)
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    Spacer()
+                }
+
+            case .browser:
+                HStack(spacing: 8) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(FablePalette.blue)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(card.title)
+                            .font(.system(size: 13.5, weight: .semibold))
+                        if !card.subtitle.isEmpty {
+                            Text(card.subtitle)
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    Spacer()
+                }
+
+                if let raw = card.urlString, let url = URL(string: raw) {
+                    Button {
+                        openURL(url)
+                    } label: {
+                        Text("Open browser")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                            .background(Color.primary.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(FablePressStyle())
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: 280, alignment: .leading)
+        .fableGlassSurface(cornerRadius: 20)
+        .padding(.trailing, 44)
+    }
+
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -395,6 +551,9 @@ struct MascotChatView: View {
         draft = ""
         inputFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(FableMotion.bouncy) {
+            showingStage = false
+        }
         mascotStore.sendMessage(
             text,
             to: mascot,

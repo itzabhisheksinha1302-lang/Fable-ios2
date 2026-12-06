@@ -80,7 +80,7 @@ struct AIRequestOptions: Equatable {
         providerKind: AIProviderKind = .gemini,
         customBaseURL: String = "",
         enableGoogleSearch: Bool = true,
-        modelName: String = "gemini-3.5-flash-lite",
+        modelName: String = "gemini-3.8-flash",
         systemInstruction: String? = nil,
         contextWindowLimit: Int = 20,
         timeoutSeconds: TimeInterval = 60,

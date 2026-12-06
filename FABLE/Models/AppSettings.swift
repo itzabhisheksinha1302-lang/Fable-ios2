@@ -28,9 +28,9 @@ struct AppSettings: Codable, Equatable {
     var outreachWebhookURL: String
 
     static let availableModels: [String] = [
+        "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
         "gemini-3.5-flash",
-        "gemini-3.5-pro",
         "gemini-2.5-pro"
     ]
 
@@ -39,7 +39,7 @@ struct AppSettings: Codable, Equatable {
         hasCompletedOnboarding: false,
         providerKind: .gemini,
         customBaseURL: "https://api.groq.com/openai/v1/chat/completions",
-        geminiModel: "gemini-3.5-flash-lite",
+        geminiModel: "gemini-3.8-flash",
         customInstructions: "",
         responseFontStyle: .serif,
         contextWindowLimit: 20,

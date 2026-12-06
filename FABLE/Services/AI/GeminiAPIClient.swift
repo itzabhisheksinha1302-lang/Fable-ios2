@@ -54,7 +54,7 @@ final class GeminiAPIClient: AIServiceProtocol {
 
         var lastError: Error = AIServiceError.networkFailure("Unknown failure")
         let fallbackModels = options.providerKind == .gemini
-            ? [options.modelName, "gemini-3.5-flash", "gemini-2.5-pro"]
+            ? [options.modelName, "gemini-3.8-flash", "gemini-3.5-flash-lite"]
             : [options.modelName]
         let attempts = max(fallbackModels.count, options.maxRetries + 1)
 
@@ -264,7 +264,7 @@ final class GeminiAPIClient: AIServiceProtocol {
     }
 
     private func endpointURL(modelName: String, streaming: Bool, apiKey: String) throws -> URL {
-        let safeModel = modelName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "gemini-3.5-flash-lite"
+        let safeModel = modelName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "gemini-3.8-flash"
         let action = streaming ? "streamGenerateContent?alt=sse&key=\(apiKey)" : "generateContent?key=\(apiKey)"
         let raw = "https://generativelanguage.googleapis.com/v1beta/models/\(safeModel):\(action)"
         guard let url = URL(string: raw) else {

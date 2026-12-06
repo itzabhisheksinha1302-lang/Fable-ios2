@@ -162,19 +162,56 @@ struct MascotGroup: Identifiable, Codable, Equatable {
     }
 }
 
+enum MascotActionCardKind: String, Codable, Equatable {
+    case approval
+    case document
+    case browser
+}
+
+struct MascotActionCard: Codable, Equatable {
+    let kind: MascotActionCardKind
+    let title: String
+    let subtitle: String
+    let urlString: String?
+    var decision: String?
+
+    init(
+        kind: MascotActionCardKind,
+        title: String,
+        subtitle: String,
+        urlString: String? = nil,
+        decision: String? = nil
+    ) {
+        self.kind = kind
+        self.title = title
+        self.subtitle = subtitle
+        self.urlString = urlString
+        self.decision = decision
+    }
+}
+
 struct MascotMessage: Identifiable, Codable, Equatable {
     let id: UUID
     let mascotId: String
     let isUser: Bool
     let text: String
     let createdAt: Date
+    var actionCard: MascotActionCard?
 
-    init(id: UUID = UUID(), mascotId: String, isUser: Bool, text: String, createdAt: Date = Date()) {
+    init(
+        id: UUID = UUID(),
+        mascotId: String,
+        isUser: Bool,
+        text: String,
+        createdAt: Date = Date(),
+        actionCard: MascotActionCard? = nil
+    ) {
         self.id = id
         self.mascotId = mascotId
         self.isUser = isUser
         self.text = text
         self.createdAt = createdAt
+        self.actionCard = actionCard
     }
 }
 
@@ -305,10 +342,12 @@ final class MascotChatStore: ObservableObject {
                     options: options,
                     onEvent: { _ in }
                 )
+                let parsed = Self.parseMuseCard(from: reply)
                 let botMsg = MascotMessage(
                     mascotId: mascot.id,
                     isUser: false,
-                    text: reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                    text: parsed.cleanText,
+                    actionCard: parsed.card
                 )
                 self.messagesByMascot[mascot.id, default: []].append(botMsg)
                 self.persist()
@@ -434,6 +473,81 @@ final class MascotChatStore: ObservableObject {
             memoriesByMascot[mascotId] = list
             persistMemories()
         }
+    }
+
+    func resolveActionCard(messageId: UUID, for mascot: FableMascotProfile, allowed: Bool) {
+        guard var list = messagesByMascot[mascot.id],
+              let idx = list.firstIndex(where: { $0.id == messageId }),
+              var card = list[idx].actionCard else { return }
+        card.decision = allowed ? "allowed" : "denied"
+        list[idx].actionCard = card
+        let followUp = MascotMessage(
+            mascotId: mascot.id,
+            isUser: false,
+            text: allowed
+                ? "Approved. I've handled \"\(card.title)\" for you."
+                : "Got it — cancelled \"\(card.title)\"."
+        )
+        list.append(followUp)
+        messagesByMascot[mascot.id] = list
+        persist()
+    }
+
+    func appendDemoMuseCard(for mascot: FableMascotProfile, kind: MascotActionCardKind) {
+        let card: MascotActionCard
+        let intro: String
+        switch kind {
+        case .approval:
+            intro = "Ready when you are — should I proceed with this?"
+            card = MascotActionCard(
+                kind: .approval,
+                title: "Confirm Action · \(mascot.name)",
+                subtitle: "Review details before allowing \(mascot.name) to send or execute this step."
+            )
+        case .document:
+            intro = "I prepared a summary document for you."
+            card = MascotActionCard(
+                kind: .document,
+                title: "Summary Brief.pdf",
+                subtitle: "PDF Document · Ready to preview"
+            )
+        case .browser:
+            intro = "I found the live page — want to open it?"
+            card = MascotActionCard(
+                kind: .browser,
+                title: "Browser",
+                subtitle: "Viewing live page",
+                urlString: "https://www.google.com"
+            )
+        }
+        let msg = MascotMessage(mascotId: mascot.id, isUser: false, text: intro, actionCard: card)
+        messagesByMascot[mascot.id, default: []].append(msg)
+        persist()
+    }
+
+    static func parseMuseCard(from raw: String) -> (cleanText: String, card: MascotActionCard?) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let patterns: [(String, MascotActionCardKind)] = [
+            ("[MUSE_APPROVAL:", .approval),
+            ("[MUSE_DOC:", .document),
+            ("[MUSE_BROWSER:", .browser)
+        ]
+        for (prefix, kind) in patterns {
+            if let start = trimmed.range(of: prefix),
+               let end = trimmed[start.upperBound...].firstIndex(of: "]") {
+                let inner = String(trimmed[start.upperBound..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let parts = inner.split(separator: "|", maxSplits: 2).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                let title = parts.first ?? "Action"
+                let subtitle = parts.count > 1 ? parts[1] : ""
+                let url = parts.count > 2 ? parts[2] : (kind == .browser && subtitle.hasPrefix("http") ? subtitle : nil)
+                var clean = trimmed
+                clean.removeSubrange(start.lowerBound...end)
+                clean = clean.trimmingCharacters(in: .whitespacesAndNewlines)
+                if clean.isEmpty { clean = title }
+                return (clean, MascotActionCard(kind: kind, title: title, subtitle: subtitle, urlString: url))
+            }
+        }
+        return (trimmed, nil)
     }
 
     private func systemPromptWithPrivateMemory(for mascot: FableMascotProfile) -> String {
