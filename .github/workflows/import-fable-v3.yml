@@ -229,6 +229,38 @@ jobs:
               keychain.write_text(source)
 
           print("Applied duplicate-type, duplicate-variable, scope, and Keychain fixes")
+      - name: Normalize escaped line breaks in imported Swift sources
+        shell: python
+        run: |
+          from pathlib import Path
+
+          slash_n = chr(92) + "n"
+          newline = chr(10)
+
+          vm = Path("FABLE/ViewModels/ChatViewModel.swift")
+          source = vm.read_text()
+          start = source.find("    private func dispatchAIRequest")
+          if start >= 0:
+              end = source.find(newline + "    private func ", start + 1)
+              if end < 0:
+                  end = len(source)
+              chunk = source[start:end]
+              if slash_n in chunk:
+                  source = source[:start] + chunk.replace(slash_n, newline) + source[end:]
+                  vm.write_text(source)
+                  print("Normalized escaped line breaks in dispatchAIRequest")
+
+          chat = Path("FABLE/Views/Chat/ChatView.swift")
+          source = chat.read_text()
+          if source.endswith(slash_n):
+              chat.write_text(source[:-2] + newline)
+              print("Removed escaped trailing newline in ChatView")
+
+          keychain = Path("FABLE/Services/Persistence/KeychainStore.swift")
+          source = keychain.read_text()
+          source = source.replace(slash_n + "    static let humanVoiceKeyAccount", newline + "    static let humanVoiceKeyAccount")
+          keychain.write_text(source)
+          print("Normalized KeychainStore declaration line break")
       - name: Fix mismatched glass surface modifiers
         shell: python
         run: |
