@@ -287,9 +287,9 @@ jobs:
               "testStructuredChartAndChoicesParsing",
           ):
               marker = f"    func {method}()"
-              actor_marker = f"    @MainActor\\n{marker}"
+              actor_marker = f"    @MainActor\n{marker}"
               if marker in source and actor_marker not in source:
-                  source = source.replace(marker, f"    @MainActor\\n{marker}", 1)
+                  source = source.replace(marker, f"    @MainActor\n{marker}", 1)
           tests.write_text(source)
           print("Marked ChatViewModel parser tests as MainActor-isolated")
 
