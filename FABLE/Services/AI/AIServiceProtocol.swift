@@ -101,7 +101,7 @@ struct AIRequestOptions: Equatable {
 }
 
 protocol AIServiceProtocol {
-    func generateImage(prompt: String, apiKey: String, timeoutSeconds: TimeInterval) async throws -> Data
+    func generateImage(prompt: String, apiKey: String, providerKind: AIProviderKind, timeoutSeconds: TimeInterval) async throws -> Data
 
     func sendMessage(
         prompt: String,

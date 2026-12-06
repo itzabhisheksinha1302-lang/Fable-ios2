@@ -130,4 +130,25 @@ final class GeminiAPIClientTests: XCTestCase {
         XCTAssertEqual(parsed.choices?.prompt, "Next step?")
         XCTAssertEqual(parsed.choices?.options, ["Export", "Continue"])
     }
+
+    func testOpenAICompatibleRequestUsesMessagesAndModel() throws {
+        let client = GeminiAPIClient(session: session, networkMonitor: StubNetworkMonitor(isOnline: true))
+        let data = try client.buildOpenAIRequestBody(
+            modelName: "mistral-small-latest",
+            prompt: "Hi",
+            images: [],
+            history: [AIHistoryMessage(role: "model", content: "Previous reply")],
+            systemInstruction: "Be concise.",
+            stream: false
+        )
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertEqual(json?["model"] as? String, "mistral-small-latest")
+        XCTAssertNil(json?["contents"])
+        let messages = json?["messages"] as? [[String: Any]]
+        XCTAssertEqual(messages?.count, 3)
+        XCTAssertEqual(messages?.first?["role"] as? String, "system")
+        XCTAssertEqual(messages?[1]["role"] as? String, "assistant")
+        XCTAssertEqual(messages?.last?["role"] as? String, "user")
+    }
+
 }

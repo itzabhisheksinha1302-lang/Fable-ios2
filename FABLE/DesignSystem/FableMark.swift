@@ -1,80 +1,21 @@
 import SwiftUI
 
-/// Custom vector reproduction of the user's metallic two-blade FABLE 'F' logo
-/// (file_00000000998c8208966e007a541a278e.png).
-struct FableMarkShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        var path = Path()
-
-        // Upper sweeping wing
-        path.move(to: CGPoint(x: w * 0.14, y: h * 0.44))
-        path.addCurve(
-            to: CGPoint(x: w * 0.46, y: h * 0.10),
-            control1: CGPoint(x: w * 0.16, y: h * 0.24),
-            control2: CGPoint(x: w * 0.28, y: h * 0.10)
-        )
-        path.addLine(to: CGPoint(x: w * 0.94, y: h * 0.10))
-        path.addCurve(
-            to: CGPoint(x: w * 0.62, y: h * 0.34),
-            control1: CGPoint(x: w * 0.90, y: h * 0.26),
-            control2: CGPoint(x: w * 0.78, y: h * 0.34)
-        )
-        path.addLine(to: CGPoint(x: w * 0.34, y: h * 0.34))
-        path.addCurve(
-            to: CGPoint(x: w * 0.14, y: h * 0.44),
-            control1: CGPoint(x: w * 0.24, y: h * 0.34),
-            control2: CGPoint(x: w * 0.18, y: h * 0.38)
-        )
-        path.closeSubpath()
-
-        // Lower sweeping blade
-        path.move(to: CGPoint(x: w * 0.08, y: h * 0.90))
-        path.addCurve(
-            to: CGPoint(x: w * 0.36, y: h * 0.44),
-            control1: CGPoint(x: w * 0.12, y: h * 0.62),
-            control2: CGPoint(x: w * 0.20, y: h * 0.44)
-        )
-        path.addLine(to: CGPoint(x: w * 0.72, y: h * 0.44))
-        path.addCurve(
-            to: CGPoint(x: w * 0.46, y: h * 0.66),
-            control1: CGPoint(x: w * 0.70, y: h * 0.58),
-            control2: CGPoint(x: w * 0.60, y: h * 0.66)
-        )
-        path.addLine(to: CGPoint(x: w * 0.34, y: h * 0.66))
-        path.addCurve(
-            to: CGPoint(x: w * 0.08, y: h * 0.90),
-            control1: CGPoint(x: w * 0.22, y: h * 0.66),
-            control2: CGPoint(x: w * 0.14, y: h * 0.78)
-        )
-        path.closeSubpath()
-
-        return path
-    }
-}
-
+/// Fable brand mark using the exact winking plush cloud/star mascot (`fable_logo_mascot`),
+/// replacing the previous `F` monogram across Splash, Onboarding, Sidebar, Chat, and Mascot views.
 struct FableMark: View {
-    @Environment(\.colorScheme) private var colorScheme
     var monochrome: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        if monochrome {
-            FableMarkShape()
-                .fill(Color.primary)
-        } else {
-            FableMarkShape()
-                .fill(
-                    LinearGradient(
-                        colors: colorScheme == .dark
-                            ? [Color.white, Color(white: 0.72), Color(white: 0.48), Color(white: 0.85)]
-                            : [Color(white: 0.15), Color(white: 0.38), Color(white: 0.18), Color(white: 0.08)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .shadow(color: colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.12), radius: 4, x: 0, y: 2)
-        }
+        Image("fable_logo_mascot")
+            .resizable()
+            .scaledToFit()
+            .shadow(
+                color: monochrome
+                    ? .clear
+                    : (colorScheme == .dark ? Color.white.opacity(0.20) : Color.black.opacity(0.14)),
+                radius: 4, x: 0, y: 2
+            )
     }
 }
 
@@ -93,34 +34,71 @@ struct FableMenuIcon: View {
     }
 }
 
-/// Animated Fable logo with orbiting dots for real request lifecycle states.
+/// Animated Fable mascot logo with Duo-style expressive bounce, tilt, and orbiting sparkles when active.
 struct FableActivityMark: View {
     let isActive: Bool
     @State private var rotation: Double = 0
+    @State private var bounce: Bool = false
 
     var body: some View {
         ZStack {
             FableMark(monochrome: true)
-                .frame(width: 17, height: 17)
+                .frame(width: 22, height: 22)
+                .offset(y: isActive && bounce ? -3 : 0)
+                .rotationEffect(.degrees(isActive && bounce ? 7 : (isActive ? -7 : 0)))
+                .scaleEffect(isActive && bounce ? 1.08 : 0.96)
 
             if isActive {
                 ZStack {
-                    Circle().fill(Color.primary.opacity(0.85)).frame(width: 3.5, height: 3.5).offset(y: -12)
-                    Circle().fill(Color.primary.opacity(0.55)).frame(width: 2.8, height: 2.8).offset(x: 10, y: -5)
-                    Circle().fill(Color.primary.opacity(0.35)).frame(width: 2.2, height: 2.2).offset(x: 11, y: 5)
+                    Circle().fill(Color.primary.opacity(0.85)).frame(width: 3.5, height: 3.5).offset(y: -14)
+                    Circle().fill(Color.primary.opacity(0.55)).frame(width: 2.8, height: 2.8).offset(x: 12, y: -6)
+                    Circle().fill(Color.primary.opacity(0.35)).frame(width: 2.2, height: 2.2).offset(x: 12, y: 6)
                 }
                 .rotationEffect(.degrees(rotation))
                 .onAppear {
                     withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) {
                         rotation = 360
                     }
+                    withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) {
+                        bounce = true
+                    }
                 }
                 .onDisappear {
                     rotation = 0
+                    bounce = false
                 }
             }
         }
         .frame(width: 28, height: 28)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Exact 3-node connected share glyph matching Screenshot_20261206-134806.jpg.
+struct FableShareNodesIcon: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+            let left = CGPoint(x: w * 0.22, y: h * 0.50)
+            let topRight = CGPoint(x: w * 0.78, y: h * 0.20)
+            let bottomRight = CGPoint(x: w * 0.78, y: h * 0.80)
+            let r = w * 0.13
+
+            var lines = Path()
+            lines.move(to: left)
+            lines.addLine(to: topRight)
+            lines.move(to: left)
+            lines.addLine(to: bottomRight)
+            context.stroke(lines, with: .foreground, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+
+            for pt in [left, topRight, bottomRight] {
+                let rect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
+                context.fill(Path(ellipseIn: rect), with: .color(.clear))
+                context.stroke(Path(ellipseIn: rect), with: .foreground, lineWidth: 1.5)
+            }
+        }
+        .frame(width: 16, height: 16)
         .accessibilityHidden(true)
     }
 }

@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "mascot_pip.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

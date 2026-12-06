@@ -448,8 +448,7 @@ struct ChatView: View {
                     Button {
                         router.presentShare(text: message.content)
                     } label: {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 14, weight: .medium))
+                        FableShareNodesIcon()
                             .foregroundColor(.secondary)
                     }
                     .accessibilityLabel("Share response")

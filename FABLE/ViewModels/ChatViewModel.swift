@@ -596,6 +596,7 @@ final class ChatViewModel: ObservableObject {
                     let imgData = try await self.aiService.generateImage(
                         prompt: userMessage.content,
                         apiKey: key,
+                        providerKind: options.providerKind,
                         timeoutSeconds: options.timeoutSeconds
                     )
                     if let uiImage = UIImage(data: imgData) {

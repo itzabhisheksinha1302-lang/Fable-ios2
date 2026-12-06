@@ -32,12 +32,25 @@ final class GeminiAPIClient: AIServiceProtocol {
         }
 
         let trimmedHistory = trimHistory(history, maxMessages: options.contextWindowLimit, maxCharacters: maxHistoryCharacters)
-        let bodyData = try buildRequestBody(
-            prompt: prompt,
-            images: images,
-            history: trimmedHistory,
-            systemInstruction: options.systemInstruction
-        )
+        let bodyData: Data
+        if options.providerKind == .openAICompatible {
+            bodyData = try buildOpenAIRequestBody(
+                modelName: options.modelName,
+                prompt: prompt,
+                images: images,
+                history: trimmedHistory,
+                systemInstruction: options.systemInstruction,
+                stream: options.preferStreaming
+            )
+        } else {
+            bodyData = try buildRequestBody(
+                prompt: prompt,
+                images: images,
+                history: trimmedHistory,
+                systemInstruction: options.systemInstruction,
+                enableGoogleSearch: options.enableGoogleSearch
+            )
+        }
 
         var lastError: Error = AIServiceError.networkFailure("Unknown failure")
         let fallbackModels = options.providerKind == .gemini
@@ -87,10 +100,30 @@ final class GeminiAPIClient: AIServiceProtocol {
     }
 
 
-    func generateImage(prompt: String, apiKey: String, timeoutSeconds: TimeInterval = 60) async throws -> Data {
+    func generateImage(
+        prompt: String,
+        apiKey: String,
+        providerKind: AIProviderKind = .gemini,
+        timeoutSeconds: TimeInterval = 60
+    ) async throws -> Data {
+        guard networkMonitor.isOnline else { throw AIServiceError.offline }
+
+        if providerKind == .openAICompatible {
+            let encoded = prompt.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "art"
+            guard let imgURL = URL(string: "https://image.pollinations.ai/prompt/\(encoded)?width=1024&height=1024&nologo=true") else {
+                throw AIServiceError.malformedResponse
+            }
+            var req = URLRequest(url: imgURL)
+            req.timeoutInterval = timeoutSeconds
+            let (data, response) = try await session.data(for: req)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else {
+                throw AIServiceError.malformedResponse
+            }
+            return data
+        }
+
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKey.isEmpty else { throw AIServiceError.apiKeyNotConfigured }
-        guard networkMonitor.isOnline else { throw AIServiceError.offline }
 
         let url = try endpointURL(modelName: "gemini-2.5-flash-image", streaming: false, apiKey: trimmedKey)
         var request = URLRequest(url: url)
@@ -128,11 +161,67 @@ final class GeminiAPIClient: AIServiceProtocol {
 
     // MARK: - Request Construction
 
+    func buildOpenAIRequestBody(
+        modelName: String,
+        prompt: String,
+        images: [AIImagePart],
+        history: [AIHistoryMessage],
+        systemInstruction: String?,
+        stream: Bool
+    ) throws -> Data {
+        var messages: [[String: Any]] = []
+
+        if let system = systemInstruction?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !system.isEmpty {
+            messages.append([
+                "role": "system",
+                "content": system
+            ])
+        }
+
+        for msg in history {
+            let mappedRole = (msg.role == "model" || msg.role == "assistant") ? "assistant" : "user"
+            messages.append([
+                "role": mappedRole,
+                "content": msg.content
+            ])
+        }
+
+        if images.isEmpty {
+            messages.append([
+                "role": "user",
+                "content": prompt
+            ])
+        } else {
+            var contentParts: [[String: Any]] = [["type": "text", "text": prompt]]
+            for img in images {
+                contentParts.append([
+                    "type": "image_url",
+                    "image_url": [
+                        "url": "data:\(img.mimeType);base64,\(img.data.base64EncodedString())"
+                    ]
+                ])
+            }
+            messages.append([
+                "role": "user",
+                "content": contentParts
+            ])
+        }
+
+        let payload: [String: Any] = [
+            "model": modelName.trimmingCharacters(in: .whitespacesAndNewlines),
+            "messages": messages,
+            "stream": stream
+        ]
+        return try JSONSerialization.data(withJSONObject: payload)
+    }
+
     func buildRequestBody(
         prompt: String,
         images: [AIImagePart],
         history: [AIHistoryMessage],
-        systemInstruction: String?
+        systemInstruction: String?,
+        enableGoogleSearch: Bool = true
     ) throws -> Data {
         var contents: [[String: Any]] = []
 
@@ -159,9 +248,11 @@ final class GeminiAPIClient: AIServiceProtocol {
         ])
 
         var payload: [String: Any] = [
-            "contents": contents,
-            "tools": [["google_search": [:]]]
+            "contents": contents
         ]
+        if enableGoogleSearch {
+            payload["tools"] = [["google_search": [:]]]
+        }
         if let system = systemInstruction?.trimmingCharacters(in: .whitespacesAndNewlines),
            !system.isEmpty {
             payload["system_instruction"] = [
@@ -193,7 +284,12 @@ final class GeminiAPIClient: AIServiceProtocol {
     ) async throws -> String {
         let url: URL
         if options.providerKind == .openAICompatible {
-            guard let customURL = URL(string: options.customBaseURL), !options.customBaseURL.isEmpty else {
+            var rawURL = options.customBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if rawURL.hasSuffix("/") { rawURL.removeLast() }
+            if !rawURL.isEmpty && !rawURL.hasSuffix("/chat/completions") && !rawURL.hasSuffix("/responses") {
+                rawURL += "/chat/completions"
+            }
+            guard let customURL = URL(string: rawURL), !rawURL.isEmpty else {
                 throw AIServiceError.malformedResponse
             }
             url = customURL
@@ -309,11 +405,23 @@ final class GeminiAPIClient: AIServiceProtocol {
     }
 
     private func extractErrorMessage(from data: Data) -> String? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let err = root["error"] as? [String: Any] else {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
         }
-        return err["message"] as? String
+        if let err = root["error"] as? [String: Any], let msg = err["message"] as? String {
+            return msg
+        }
+        if let msg = root["message"] as? String {
+            return msg
+        }
+        if let detailStr = root["detail"] as? String {
+            return detailStr
+        }
+        if let detailArr = root["detail"] as? [[String: Any]],
+           let firstMsg = detailArr.first?["msg"] as? String {
+            return firstMsg
+        }
+        return nil
     }
 
     func trimHistory(_ history: [AIHistoryMessage], maxMessages: Int, maxCharacters: Int) -> [AIHistoryMessage] {
