@@ -9,8 +9,7 @@ protocol KeychainStoring {
 
 final class KeychainStore: KeychainStoring {
     static let shared = KeychainStore()
-    static let geminiAPIKeyAccount = "fable-gemini-api-key"
-    static let humanVoiceKeyAccount = "fable-human-voice-api-key"
+    static let geminiAPIKeyAccount = "fable-gemini-api-key"\n    static let humanVoiceKeyAccount = "fable-human-voice-api-key"
 
     private let service: String
 

@@ -665,5 +665,4 @@ private struct FableWebImagesCollageView: View {
         .frame(width: width, height: height)
         .clipped()
     }
-}
-
+}\n
