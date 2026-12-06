@@ -102,6 +102,24 @@ jobs:
               else:
                   print("No legacy malformed prompt found; leaving refreshed source unchanged")
 
+      - name: Fix lowerPrompt declaration order
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path("FABLE/ViewModels/ChatViewModel.swift")
+          source = p.read_text()
+          check = '        let isStructuredRequest = lowerPrompt.contains("quiz")'
+          declaration = '        let lowerPrompt = userMessage.content.lowercased()'
+          if check in source and declaration in source:
+              source = source.replace(check, declaration + "\\n" + check, 1)
+              # Remove the later duplicate declaration immediately before wantsImageGen.
+              source = source.replace('        let assistantId = assistantMessage.id\\n        let lowerPrompt = userMessage.content.lowercased()\\n        let wantsImageGen',
+                                      '        let assistantId = assistantMessage.id\\n        let wantsImageGen', 1)
+              p.write_text(source)
+              print("Fixed lowerPrompt declaration order")
+          else:
+              print("No lowerPrompt ordering repair required")
+
       - name: Remove replaced legacy files
         run: |
           rm -f FABLE/ContentView.swift
