@@ -7,7 +7,7 @@ struct ComposerView: View {
     @EnvironmentObject private var voiceService: VoiceInputService
     let onSend: () -> Void
 
-    @FocusState private var isInputFocused: Bool
+    @State private var showingVoiceTalk = false\n    @FocusState private var isInputFocused: Bool
 
     private var canSend: Bool {
         !viewModel.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
