@@ -203,7 +203,9 @@ struct WorkView: View {
         case .note: return FablePalette.blue
         case .document: return .teal
         case .task: return .orange
-        case .snippet: return .purple\n        case .outreach: return .pink\n        case .research: return .teal
+        case .snippet: return .purple
+        case .outreach: return .pink
+        case .research: return .teal
         }
     }
 

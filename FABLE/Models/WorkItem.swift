@@ -4,7 +4,9 @@ enum WorkItemCategory: String, Codable, CaseIterable, Equatable {
     case note = "Note"
     case document = "Document"
     case task = "Task"
-    case snippet = "Snippet"\n    case outreach = "Outreach"\n    case research = "Research"
+    case snippet = "Snippet"
+    case outreach = "Outreach"
+    case research = "Research"
 }
 
 struct WorkItem: Identifiable, Codable, Equatable {
