@@ -106,7 +106,8 @@ final class GeminiAPIClientTests: XCTestCase {
         }
     }
 
-    @MainActor\n    func testNestedJSONBlockStripsCleanlyWithoutTrailingBraces() {
+    @MainActor
+    func testNestedJSONBlockStripsCleanlyWithoutTrailingBraces() {
         let raw = """
         Hello
         [FABLE_CARDS: {"heading":"Tech","items":[{"icon":"sparkles","title":"A","detail":"B"}]}]
@@ -117,7 +118,8 @@ final class GeminiAPIClientTests: XCTestCase {
         XCTAssertEqual(parsed.infoGroup?.items.first?.title, "A")
     }
 
-    @MainActor\n    func testStructuredChartAndChoicesParsing() {
+    @MainActor
+    func testStructuredChartAndChoicesParsing() {
         let raw = """
         Here is your breakdown:
         [FABLE_CHART: {"title":"Weekly Focus","subtitle":"Hours","kind":"bar","points":[{"label":"Mon","value":4},{"label":"Tue","value":6}]}]
