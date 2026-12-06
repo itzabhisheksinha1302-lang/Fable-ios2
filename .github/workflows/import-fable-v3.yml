@@ -190,6 +190,26 @@ jobs:
               keychain.write_text(source)
 
           print("Restored pristine source and applied safe compile fixes")
+      - name: Normalize escaped newline damage in Swift sources
+        shell: python
+        run: |
+          from pathlib import Path
+          slash_n = chr(92) + "n"
+          newline = chr(10)
+          chat = Path("FABLE/Views/Chat/ChatView.swift")
+          if chat.exists():
+              source = chat.read_text()
+              if source.endswith("}" + slash_n):
+                  chat.write_text(source[:-2] + newline)
+                  print("Fixed literal escaped newline at ChatView.swift EOF")
+          keychain = Path("FABLE/Services/Persistence/KeychainStore.swift")
+          if keychain.exists():
+              source = keychain.read_text()
+              marker = 'static let geminiAPIKeyAccount = "fable-gemini-api-key"' + slash_n + '    static let humanVoiceKeyAccount'
+              if marker in source:
+                  source = source.replace(marker, marker.replace(slash_n, newline), 1)
+                  keychain.write_text(source)
+                  print("Fixed escaped newline between KeychainStore account declarations")
       - name: Fix mismatched glass surface modifiers
         shell: python
         run: |
