@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "fable_logo_mascot.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

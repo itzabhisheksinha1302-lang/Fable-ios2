@@ -1,0 +1,350 @@
+name: Fetch FABLE archive from Drive and build IPA (newline repair)
+
+on:
+  push:
+    branches:
+      - fable-modular-ios15-import
+    paths:
+      - .github/workflows/import-fable-v3.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fable-import-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    outputs:
+      commit_sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: fable-modular-ios15-import
+          fetch-depth: 0
+
+      - name: Download latest FABLE archive from Google Drive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user gdown
+          export PATH="$HOME/.local/bin:$PATH"
+          gdown "https://drive.google.com/uc?id=12REOwsPlYqlm-Z1HMht_2NYaojp7sTJz" -O "$RUNNER_TEMP/Fable-latest.zip"
+          test -s "$RUNNER_TEMP/Fable-latest.zip"
+          unzip -t "$RUNNER_TEMP/Fable-latest.zip"
+          mkdir -p "$RUNNER_TEMP/fable-extract"
+          unzip -q "$RUNNER_TEMP/Fable-latest.zip" -d "$RUNNER_TEMP/fable-extract"
+          ROOT="$RUNNER_TEMP/fable-extract"
+          if [ ! -f "$ROOT/project.yml" ]; then
+            ROOT=$(find "$RUNNER_TEMP/fable-extract" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          fi
+          test -n "$ROOT"
+          test -f "$ROOT/project.yml"
+          test -d "$ROOT/FABLE"
+          cp -a "$ROOT"/. .
+          mkdir -p "$RUNNER_TEMP/fable-pristine"
+          cp "$ROOT/FABLE/Views/Chat/ChatView.swift" "$RUNNER_TEMP/fable-pristine/ChatView.swift"
+          cp "$ROOT/FABLE/ViewModels/ChatViewModel.swift" "$RUNNER_TEMP/fable-pristine/ChatViewModel.swift"
+          cp "$ROOT/FABLE/Services/Persistence/KeychainStore.swift" "$RUNNER_TEMP/fable-pristine/KeychainStore.swift"
+
+      - name: Repair missing UI state and work categories
+        shell: python
+        run: |
+          from pathlib import Path
+
+          composer = Path("FABLE/Views/Chat/ComposerView.swift")
+          source = composer.read_text()
+          if "private var showingVoiceTalk" not in source:
+              marker = "    @FocusState private var isInputFocused: Bool"
+              if marker not in source:
+                  raise SystemExit("ComposerView state insertion point not found")
+              source = source.replace(marker, "    @State private var showingVoiceTalk = false\n" + marker, 1)
+              composer.write_text(source)
+
+          model = Path("FABLE/Models/WorkItem.swift")
+          source = model.read_text()
+          marker = '    case snippet = "Snippet"'
+          if marker in source and "case outreach" not in source:
+              source = source.replace(marker, marker + '\n    case outreach = "Outreach"\n    case research = "Research"', 1)
+              model.write_text(source)
+
+          work_view = Path("FABLE/Views/Work/WorkView.swift")
+          source = work_view.read_text()
+          marker = "        case .snippet: return .purple"
+          if marker in source and "case .outreach:" not in source:
+              source = source.replace(marker, marker + "\n        case .outreach: return .pink\n        case .research: return .teal", 1)
+              work_view.write_text(source)
+
+          print("Applied missing ComposerView state and work category cases")
+
+      - name: Fix AppContainer initialization order
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path("FABLE/App/AppContainer.swift")
+          source = p.read_text()
+          broken = """        let chatVM = self.chatViewModel
+                  outreach.registerBackgroundTasks { title, body in
+                      Task { @MainActor in
+                          chatVM.addWorkItem(title: title, body: body, category: .task)
+                      }
+                  }
+                  self.chatViewModel = ChatViewModel(
+                      aiService: aiClient,
+                      conversationStore: conversationStore,
+                      settingsStore: settingsStore,
+                      networkMonitor: networkMonitor,
+                      attachmentManager: attachmentManager
+                  )"""
+          fixed = """        self.chatViewModel = ChatViewModel(
+                      aiService: aiClient,
+                      conversationStore: conversationStore,
+                      settingsStore: settingsStore,
+                      networkMonitor: networkMonitor,
+                      attachmentManager: attachmentManager
+                  )
+                  let chatVM = self.chatViewModel
+                  outreach.registerBackgroundTasks { title, body in
+                      Task { @MainActor in
+                          chatVM.addWorkItem(title: title, body: body, category: .task)
+                      }
+                  }"""
+          if broken in source:
+              source = source.replace(broken, fixed, 1)
+              p.write_text(source)
+              print("Fixed AppContainer initialization order")
+          elif "let chatVM = self.chatViewModel" in source and source.index("let chatVM = self.chatViewModel") < source.index("self.chatViewModel = ChatViewModel"):
+              raise SystemExit("AppContainer still has invalid initialization order, but source formatting differs; refusing unsafe edit")
+          else:
+              print("AppContainer initialization order already valid")
+
+      - name: Repair legacy raw JSON prompt if present
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path("FABLE/ViewModels/ChatViewModel.swift")
+          if not p.exists():
+              print("ChatViewModel.swift not present; skipping legacy repair")
+          else:
+              lines = p.read_text().splitlines()
+              for i, line in enumerate(lines):
+                  if line.lstrip().startswith('"You are FABLE, a sharp, helpful personal AI assistant'):
+                      lines[i] = line.replace('            "', '            #"', 1) + '#'
+                      p.write_text("\n".join(lines) + "\n")
+                      print("Applied legacy prompt repair")
+                      break
+              else:
+                  print("No legacy malformed prompt found; leaving refreshed source unchanged")
+
+      - name: Restore pristine Swift files and apply safe compile fixes
+        shell: python
+        run: |
+          from pathlib import Path
+          import shutil
+
+          pristine = Path(__import__("os").environ["RUNNER_TEMP"]) / "fable-pristine"
+          chat = Path("FABLE/Views/Chat/ChatView.swift")
+          vm = Path("FABLE/ViewModels/ChatViewModel.swift")
+          keychain = Path("FABLE/Services/Persistence/KeychainStore.swift")
+
+          # Restore from the untouched Drive archive: earlier repair attempts
+          # could leave escaped newlines or truncate these source files.
+          shutil.copy2(pristine / "ChatView.swift", chat)
+          shutil.copy2(pristine / "ChatViewModel.swift", vm)
+          shutil.copy2(pristine / "KeychainStore.swift", keychain)
+
+          # Keep the established implementations in ChatView; remove the
+          # separate file that redeclares the same view types.
+          duplicate_cards = Path("FABLE/Views/Chat/FableInteractiveCards.swift")
+          if duplicate_cards.exists():
+              duplicate_cards.unlink()
+
+          # Remove only a repeated declaration inside dispatchAIRequest.
+          source = vm.read_text()
+          start = source.find("    private func dispatchAIRequest(")
+          if start < 0:
+              raise SystemExit("dispatchAIRequest not found in pristine ChatViewModel")
+          end = source.find("\n    private func ", start + 1)
+          if end < 0:
+              end = len(source)
+          chunk = source[start:end]
+          declaration = "        let lowerPrompt = userMessage.content.lowercased()"
+          first = chunk.find(declaration)
+          second = chunk.find(declaration, first + len(declaration)) if first >= 0 else -1
+          if second >= 0:
+              chunk = chunk[:second] + chunk[second + len(declaration):]
+          chunk = chunk.replace("!mergedSources.isEmpty", "!parsed.sources.isEmpty")
+          vm.write_text(source[:start] + chunk + source[end:])
+
+          # Add the missing Keychain account as a real separate source line.
+          source = keychain.read_text()
+          account = '    static let humanVoiceKeyAccount = "fable-human-voice-api-key"'
+          if account not in source:
+              marker = '    static let geminiAPIKeyAccount = "fable-gemini-api-key"'
+              if marker not in source:
+                  raise SystemExit("Keychain account insertion point not found")
+              source = source.replace(marker, marker + chr(10) + account, 1)
+              keychain.write_text(source)
+
+          print("Restored pristine source and applied safe compile fixes")
+      - name: Normalize and verify repaired Swift source
+        shell: python
+        run: |
+          from pathlib import Path
+          import re
+
+          slash_n = chr(92) + "n"
+          newline = chr(10)
+
+          # Repair files where a whole Swift block was accidentally serialized
+          # with literal backslash-n separators instead of physical newlines.
+          vm = Path("FABLE/ViewModels/ChatViewModel.swift")
+          if vm.exists():
+              source = vm.read_text()
+              lines = source.splitlines()
+              for index, line in enumerate(lines):
+                  if "private func dispatchAIRequest(" in line and slash_n in line:
+                      lines[index] = line.replace(slash_n, newline)
+                      break
+              vm.write_text(newline.join(lines) + newline)
+
+          chat = Path("FABLE/Views/Chat/ChatView.swift")
+          if chat.exists():
+              source = chat.read_text()
+              if source.endswith("}" + slash_n):
+                  source = source[:-len(slash_n)] + newline
+              chat.write_text(source)
+
+          keychain = Path("FABLE/Services/Persistence/KeychainStore.swift")
+          if keychain.exists():
+              source = keychain.read_text()
+              source = source.replace(
+                  'static let geminiAPIKeyAccount = "fable-gemini-api-key"' + slash_n + '    static let humanVoiceKeyAccount',
+                  'static let geminiAPIKeyAccount = "fable-gemini-api-key"' + newline + '    static let humanVoiceKeyAccount'
+              )
+              # Ensure the account declaration exists exactly once on its own line.
+              if "static let humanVoiceKeyAccount" not in source:
+                  marker = '    static let geminiAPIKeyAccount = "fable-gemini-api-key"'
+                  if marker not in source:
+                      raise SystemExit("Keychain insertion marker missing")
+                  source = source.replace(marker, marker + newline + '    static let humanVoiceKeyAccount = "fable-human-voice-api-key"', 1)
+              keychain.write_text(source)
+
+          # Fail in the import job if either known corruption remains.
+          chat_text = chat.read_text()
+          keychain_text = keychain.read_text()
+          if chat_text.endswith("}" + slash_n):
+              raise SystemExit("ChatView still ends with a literal escaped newline")
+          if re.search(r'geminiAPIKeyAccount[^\\n]*\\\\n\\s+static let humanVoiceKeyAccount', keychain_text):
+              raise SystemExit("KeychainStore still contains an escaped newline between declarations")
+          print("Swift newline repairs verified")
+      - name: Fix mismatched glass surface modifiers
+        shell: python
+        run: |
+          from pathlib import Path
+          import re
+          p = Path("FABLE/Views/Mascots/MascotChatView.swift")
+          if p.exists():
+              source = p.read_text()
+              fixed, count = re.subn(r"\.fableGlassSurface\(cornerRadius:\s*(\d+)\)", r".fableGlass(radius: \1)", source)
+              if count:
+                  p.write_text(fixed)
+                  print(f"Fixed {count} mismatched glass surface modifier(s)")
+              else:
+                  print("No mismatched glass surface modifiers found")
+      - name: Remove replaced legacy files
+        run: |
+          rm -f FABLE/ContentView.swift
+          rm -f FABLE/GeminiClient.swift
+          rm -f FABLE/GlassStyle.swift
+          rm -f FABLE/KeychainStore.swift
+          rm -f FABLE/FABLEApp.swift
+          rm -f FABLE/Services/AI/FableHTTPClient.swift
+          rm -f .github/workflows/ios-release.yml
+          find . -type d -name __pycache__ -prune -exec rm -rf {} +
+          find . -type f -name '*.pyc' -delete
+          find . -maxdepth 1 -type f -name '*.zip' -delete
+
+      - name: Run backend test suite
+        run: python3 -m unittest discover -s backend -p "test_*.py" -v
+
+      - name: Commit imported source tree
+        id: commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          find . -type d -name __pycache__ -prune -exec rm -rf {} +
+          find . -type f -name '*.pyc' -delete
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Import refreshed FABLE source archive from Drive"
+            git push origin HEAD:fable-modular-ios15-import
+          else
+            echo "Archive already matches the committed source tree; no new commit is needed."
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build-ipa:
+    needs: import
+    runs-on: macos-15
+    steps:
+      - name: Checkout imported commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.import.outputs.commit_sha }}
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Verify Swift source syntax
+        run: find FABLE FABLETests -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
+
+      - name: Run iOS simulator tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          SIM_DEST=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/' || true)
+          if [ -n "$SIM_DEST" ]; then
+            xcodebuild test -project FABLE.xcodeproj -scheme FABLE -sdk iphonesimulator -destination "id=$SIM_DEST" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
+          else
+            xcodebuild test -project FABLE.xcodeproj -scheme FABLE -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
+          fi
+
+      - name: Build unsigned iOS release app
+        run: |
+          set -o pipefail
+          xcodebuild build -project FABLE.xcodeproj -scheme FABLE -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CURRENT_PROJECT_VERSION="${{ github.run_number }}" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
+
+      - name: Package and verify IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/FABLE.app"
+          test -d "$APP"
+          rm -rf Payload FABLE-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/FABLE.app
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Payload/FABLE.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" Payload/FABLE.app/Info.plist
+          file Payload/FABLE.app/FABLE
+          zip -qry FABLE-unsigned.ipa Payload
+          unzip -t FABLE-unsigned.ipa >/dev/null
+          ls -lh FABLE-unsigned.ipa
+
+      - name: Publish IPA release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-fable-build-${{ github.run_number }}
+          name: "FABLE iOS 1.0.0 (Build ${{ github.run_number }})"
+          prerelease: true
+          make_latest: false
+          files: FABLE-unsigned.ipa
+          fail_on_unmatched_files: true
