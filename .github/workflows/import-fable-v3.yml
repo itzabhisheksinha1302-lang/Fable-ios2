@@ -128,7 +128,7 @@ jobs:
           p = Path("FABLE/Views/Mascots/MascotChatView.swift")
           if p.exists():
               source = p.read_text()
-              fixed, count = re.subn(r"\\.fableGlassSurface\\(cornerRadius:\\s*(\\d+)\\)", r".fableGlass(radius: \\1)", source)
+              fixed, count = re.subn(r"\.fableGlassSurface\(cornerRadius:\s*(\d+)\)", r".fableGlass(radius: \1)", source)
               if count:
                   p.write_text(fixed)
                   print(f"Fixed {count} mismatched glass surface modifier(s)")
