@@ -268,6 +268,31 @@ jobs:
           find . -type f -name '*.pyc' -delete
           find . -maxdepth 1 -type f -name '*.zip' -delete
 
+      - name: Align iOS tests with the current AI client
+        shell: python
+        run: |
+          from pathlib import Path
+
+          # FableHTTPClient was replaced by GeminiAPIClient; this test file
+          # targets deleted types and must not remain in the current test target.
+          legacy = Path("FABLETests/FableHTTPClientTests.swift")
+          if legacy.exists():
+              legacy.unlink()
+              print("Removed tests for the retired FableHTTPClient API")
+
+          tests = Path("FABLETests/GeminiAPIClientTests.swift")
+          source = tests.read_text()
+          for method in (
+              "testNestedJSONBlockStripsCleanlyWithoutTrailingBraces",
+              "testStructuredChartAndChoicesParsing",
+          ):
+              marker = f"    func {method}()"
+              actor_marker = f"    @MainActor\\n{marker}"
+              if marker in source and actor_marker not in source:
+                  source = source.replace(marker, f"    @MainActor\\n{marker}", 1)
+          tests.write_text(source)
+          print("Marked ChatViewModel parser tests as MainActor-isolated")
+
       - name: Run backend test suite
         run: python3 -m unittest discover -s backend -p "test_*.py" -v
 
@@ -308,7 +333,6 @@ jobs:
         run: find FABLE FABLETests -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
 
       - name: Run iOS simulator tests
-        continue-on-error: true
         run: |
           set -o pipefail
           SIM_DEST=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/' || true)
