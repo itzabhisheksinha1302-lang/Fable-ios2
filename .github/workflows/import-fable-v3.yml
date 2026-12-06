@@ -31,8 +31,13 @@ jobs:
         run: |
           set -euo pipefail
           ARCHIVE="$GITHUB_WORKSPACE/Fable-ios2-v3.zip"
-          test -f "$ARCHIVE"
-          cp "$ARCHIVE" "$RUNNER_TEMP/Fable-ios2-v3.zip"
+          if [ -f "$ARCHIVE" ]; then
+            cp "$ARCHIVE" "$RUNNER_TEMP/Fable-ios2-v3.zip"
+          else
+            ZIP_COMMIT=$(git log --all --diff-filter=A -n 1 --format=%H -- Fable-ios2-v3.zip)
+            test -n "$ZIP_COMMIT"
+            git show "$ZIP_COMMIT:Fable-ios2-v3.zip" > "$RUNNER_TEMP/Fable-ios2-v3.zip"
+          fi
           unzip -t "$RUNNER_TEMP/Fable-ios2-v3.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
           unzip -q "$RUNNER_TEMP/Fable-ios2-v3.zip" -d "$RUNNER_TEMP/fable-extract"
