@@ -568,6 +568,7 @@ final class ChatViewModel: ObservableObject {
         let promptWithContext = buildAugmentedPrompt(from: userMessage)
         let imageParts = loadImageParts(from: userMessage.attachments)
         let history = buildHistory(for: conversationId, excludingIds: [userMessage.id, assistantMessage.id])
+        let lowerPrompt = userMessage.content.lowercased()
         let isStructuredRequest = lowerPrompt.contains("quiz") || lowerPrompt.contains("mcq") || lowerPrompt.contains("chart") || lowerPrompt.contains("graph") || lowerPrompt.contains("document")
         let options = AIRequestOptions(
             apiKey: settingsStore.geminiAPIKey,
@@ -582,7 +583,6 @@ final class ChatViewModel: ObservableObject {
         )
 
         let assistantId = assistantMessage.id
-        let lowerPrompt = userMessage.content.lowercased()
         let wantsImageGen = lowerPrompt.contains("generate an image")
             || lowerPrompt.contains("generate me an image")
             || lowerPrompt.contains("create an image")
