@@ -111,10 +111,10 @@ jobs:
           check = '        let isStructuredRequest = lowerPrompt.contains("quiz")'
           declaration = '        let lowerPrompt = userMessage.content.lowercased()'
           if check in source and declaration in source:
-              source = source.replace(check, declaration + "\\n" + check, 1)
+              source = source.replace(check, declaration + "\n" + check, 1)
               # Remove the later duplicate declaration immediately before wantsImageGen.
-              source = source.replace('        let assistantId = assistantMessage.id\\n        let lowerPrompt = userMessage.content.lowercased()\\n        let wantsImageGen',
-                                      '        let assistantId = assistantMessage.id\\n        let wantsImageGen', 1)
+              source = source.replace('        let assistantId = assistantMessage.id\n        let lowerPrompt = userMessage.content.lowercased()\n        let wantsImageGen',
+                                      '        let assistantId = assistantMessage.id\n        let wantsImageGen', 1)
               p.write_text(source)
               print("Fixed lowerPrompt declaration order")
           else:
