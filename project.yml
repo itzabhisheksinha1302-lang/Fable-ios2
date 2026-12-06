@@ -26,6 +26,15 @@ targets:
     platform: iOS
     sources:
       - path: FABLE
+    info:
+      path: FABLE/Info.plist
+      properties:
+        UIBackgroundModes:
+          - fetch
+          - processing
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.fableai.app.outreach.refresh
+          - com.fableai.app.outreach.processing
     settings:
       base:
         CODE_SIGNING_ALLOWED: NO

@@ -46,8 +46,7 @@ struct HomeView: View {
                 }
 
                 ComposerView(onSend: {
-                    viewModel.createNewConversation(mode: viewModel.selectedMode)
-                    viewModel.sendDraft()
+                    viewModel.sendNewConversationFromHome()
                     router.currentScreen = .chat
                 })
             }

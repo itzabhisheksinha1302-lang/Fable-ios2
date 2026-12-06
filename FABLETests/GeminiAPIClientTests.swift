@@ -36,7 +36,7 @@ private final class MockURLProtocol: URLProtocol {
 
 final class GeminiAPIClientTests: XCTestCase {
     private var session: URLSession!
-    private let dummyURL = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")!
+    private let dummyURL = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")!
 
     override func setUp() {
         super.setUp()

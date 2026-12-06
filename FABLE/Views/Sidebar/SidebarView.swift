@@ -53,6 +53,9 @@ struct SidebarView: View {
                 navRow(title: "Work", symbol: "square.grid.2x2", active: router.currentScreen == .work) {
                     router.navigate(to: .work)
                 }
+                navRow(title: "Outreach", symbol: "paperplane", active: router.currentScreen == .outreach) {
+                    router.navigate(to: .outreach)
+                }
                 navRow(title: "Plugins", symbol: "puzzlepiece.extension", active: isPluginsRoute) {
                     router.navigate(to: .plugins)
                 }

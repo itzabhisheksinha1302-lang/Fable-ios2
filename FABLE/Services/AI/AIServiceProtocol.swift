@@ -74,7 +74,7 @@ struct AIRequestOptions: Equatable {
 
     init(
         apiKey: String?,
-        modelName: String = "gemini-2.5-flash",
+        modelName: String = "gemini-3.5-flash-lite",
         systemInstruction: String? = nil,
         contextWindowLimit: Int = 20,
         timeoutSeconds: TimeInterval = 60,

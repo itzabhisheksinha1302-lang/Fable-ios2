@@ -127,7 +127,7 @@ final class GeminiAPIClient: AIServiceProtocol {
     }
 
     private func endpointURL(modelName: String, streaming: Bool, apiKey: String) throws -> URL {
-        let safeModel = modelName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "gemini-2.5-flash"
+        let safeModel = modelName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "gemini-3.5-flash-lite"
         let action = streaming ? "streamGenerateContent?alt=sse&key=\(apiKey)" : "generateContent?key=\(apiKey)"
         let raw = "https://generativelanguage.googleapis.com/v1beta/models/\(safeModel):\(action)"
         guard let url = URL(string: raw) else {

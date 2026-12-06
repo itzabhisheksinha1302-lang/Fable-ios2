@@ -9,6 +9,7 @@ final class AppContainer: ObservableObject {
     let aiClient: AIServiceProtocol
     let router: AppRouter
     let chatViewModel: ChatViewModel
+    let outreachService: OutreachService
 
     init() {
         let settingsStore = SettingsStore()
@@ -24,6 +25,14 @@ final class AppContainer: ObservableObject {
         self.attachmentManager = attachmentManager
         self.aiClient = aiClient
         self.router = router
+        let outreach = OutreachService(aiService: aiClient, settingsStore: settingsStore, networkMonitor: networkMonitor)
+        self.outreachService = outreach
+        let chatVM = self.chatViewModel
+        outreach.registerBackgroundTasks { title, body in
+            Task { @MainActor in
+                chatVM.addWorkItem(title: title, body: body, category: .task)
+            }
+        }
         self.chatViewModel = ChatViewModel(
             aiService: aiClient,
             conversationStore: conversationStore,
@@ -34,6 +43,7 @@ final class AppContainer: ObservableObject {
     }
 
     func handleSceneBackground() {
+        outreachService.scheduleBackgroundTasksIfNeeded()
         chatViewModel.persistNow()
         chatViewModel.cleanupOrphanedAttachments()
     }

@@ -360,8 +360,7 @@ struct ChatView: View {
                         }
                     }
                 }
-                .padding(14)
-                .fableGlass(radius: 20)
+                .padding(.top, 2)
             }
         }
         .padding(.trailing, 12)

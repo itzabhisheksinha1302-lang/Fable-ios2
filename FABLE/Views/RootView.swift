@@ -78,6 +78,8 @@ struct RootView: View {
                         ChatView()
                     case .work:
                         WorkView()
+                    case .outreach:
+                        OutreachView()
                     case .plugins:
                         PluginsView()
                     case .pluginDetail(let plugin):

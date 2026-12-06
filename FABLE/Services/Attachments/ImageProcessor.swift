@@ -28,6 +28,11 @@ struct ProcessedImage {
 
 /// Memory-conscious image processor tuned for older devices such as iPhone 6s.
 enum ImageProcessor {
+    private static let thumbnailCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 40
+        return cache
+    }()
     static let maxDimension: CGFloat = 1600
     static let maxCompressedBytes: Int = 4 * 1024 * 1024
 
@@ -59,6 +64,10 @@ enum ImageProcessor {
 
     /// Downsamples an image file on disk directly via ImageIO without decoding the full bitmap into RAM.
     static func thumbnail(at fileURL: URL, maxPixelSize: CGFloat = 240) -> UIImage? {
+        let cacheKey = "\(fileURL.path)_\(Int(maxPixelSize))" as NSString
+        if let cached = thumbnailCache.object(forKey: cacheKey) {
+            return cached
+        }
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, sourceOptions as CFDictionary) else {
             return nil
@@ -72,7 +81,9 @@ enum ImageProcessor {
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
             return nil
         }
-        return UIImage(cgImage: cgImage)
+        let image = UIImage(cgImage: cgImage)
+        thumbnailCache.setObject(image, forKey: cacheKey)
+        return image
     }
 
     private static func downscaleIfNeeded(_ image: UIImage, maxDimension: CGFloat) -> UIImage {

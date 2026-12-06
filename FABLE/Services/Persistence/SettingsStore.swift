@@ -99,6 +99,11 @@ final class SettingsStore: ObservableObject {
         persist()
     }
 
+    func updateOutreachWebhookURL(_ rawURL: String) {
+        settings.outreachWebhookURL = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        persist()
+    }
+
     func togglePluginInstalled(_ pluginId: String) {
         if settings.installedPluginIds.contains(pluginId) {
             settings.installedPluginIds.remove(pluginId)
@@ -148,6 +153,10 @@ final class SettingsStore: ObservableObject {
         copy.contextWindowLimit = min(max(copy.contextWindowLimit, 4), 100)
         copy.requestTimeoutSeconds = min(max(copy.requestTimeoutSeconds, 15), 180)
         copy.userName = String(copy.userName.prefix(60))
+        // Auto-migrate deprecated gemini-2.5-flash to gemini-3.5-flash-lite
+        if copy.geminiModel == "gemini-2.5-flash" || copy.geminiModel.isEmpty {
+            copy.geminiModel = "gemini-3.5-flash-lite"
+        }
         return copy
     }
 

@@ -13,6 +13,7 @@ struct FABLEApp: App {
                 .environmentObject(container.settingsStore)
                 .environmentObject(container.networkMonitor)
                 .environmentObject(container.chatViewModel)
+                .environmentObject(container.outreachService)
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .background || newPhase == .inactive {
                         container.handleSceneBackground()

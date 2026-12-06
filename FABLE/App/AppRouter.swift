@@ -4,6 +4,7 @@ enum MainScreen: Equatable {
     case home
     case chat
     case work
+    case outreach
     case plugins
     case pluginDetail(FablePlugin)
     case skills

@@ -17,17 +17,19 @@ struct AppSettings: Codable, Equatable {
     var thinkHarderDefault: Bool
     var installedPluginIds: Set<String>
     var enabledSkillIds: Set<String>
+    var outreachWebhookURL: String
 
     static let availableModels: [String] = [
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-2.0-flash"
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-3.5-pro",
+        "gemini-2.5-pro"
     ]
 
     static let defaultSettings = AppSettings(
         userName: "",
         hasCompletedOnboarding: false,
-        geminiModel: "gemini-2.5-flash",
+        geminiModel: "gemini-3.5-flash-lite",
         customInstructions: "",
         responseFontStyle: .serif,
         contextWindowLimit: 20,
@@ -35,7 +37,8 @@ struct AppSettings: Codable, Equatable {
         requestTimeoutSeconds: 60,
         thinkHarderDefault: false,
         installedPluginIds: [],
-        enabledSkillIds: ["structured-brief", "visual-charts"]
+        enabledSkillIds: ["structured-brief", "visual-charts"],
+        outreachWebhookURL: ""
     )
 
     var displayInitials: String {

@@ -26,6 +26,8 @@ final class ChatViewModel: ObservableObject {
     private let attachmentManager: AttachmentManager
 
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
+    private let persistenceQueue = DispatchQueue(label: "com.fableai.persistence", qos: .utility)
+    private var lastStreamUpdateAt: Date = .distantPast
 
     init(
         aiService: AIServiceProtocol,
@@ -126,16 +128,19 @@ final class ChatViewModel: ObservableObject {
 
     func persistNow() {
         saveActiveDraftToConversation()
-        // Never persist temporary (Ghost) chats to disk
         let persistentConversations = conversations.filter { !$0.isTemporary }
         let persistentActiveId = persistentConversations.contains(where: { $0.id == activeConversationId })
             ? activeConversationId
             : persistentConversations.first?.id
-        try? conversationStore.saveState(
-            conversations: persistentConversations,
-            workItems: workItems,
-            activeConversationId: persistentActiveId
-        )
+        let workSnapshot = workItems
+        let store = conversationStore
+        persistenceQueue.async {
+            try? store.saveState(
+                conversations: persistentConversations,
+                workItems: workSnapshot,
+                activeConversationId: persistentActiveId
+            )
+        }
     }
 
     func cleanupOrphanedAttachments() {
@@ -317,6 +322,15 @@ final class ChatViewModel: ObservableObject {
     }
 
     // MARK: - Sending, Streaming, Retry, Cancellation
+
+    func sendNewConversationFromHome() {
+        let textToKeep = draftText
+        let attachmentsToKeep = pendingAttachments
+        createNewConversation(mode: selectedMode)
+        draftText = textToKeep
+        pendingAttachments = attachmentsToKeep
+        sendDraft()
+    }
 
     func sendDraft() {
         let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -603,6 +617,9 @@ final class ChatViewModel: ObservableObject {
                     msg.activitySteps.append(ActivityLogStep(title: "Waiting for Gemini", startedAt: now))
                 }
             case .receivingChunk(let partial):
+                let elapsedSinceLast = now.timeIntervalSince(lastStreamUpdateAt)
+                guard elapsedSinceLast >= 0.09 else { return }
+                lastStreamUpdateAt = now
                 msg.status = .receiving
                 msg.content = partial
                 if var last = msg.activitySteps.popLast(), last.completedAt == nil {
