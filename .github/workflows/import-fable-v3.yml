@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1ANlMolwYzqEoKt-q_Eaukgnjqg5fQIP6&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
+          curl -fL --retry 3 'https://drive.usercontent.google.com/download?id=1hNcu-CAiKPZSc71YYapsiaw2Nf5bHY-O&export=download&confirm=t' -o "$RUNNER_TEMP/Fable-ios2-updated.zip"
           unzip -t "$RUNNER_TEMP/Fable-ios2-updated.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
           unzip -q "$RUNNER_TEMP/Fable-ios2-updated.zip" -d "$RUNNER_TEMP/fable-extract"
@@ -43,19 +43,23 @@ jobs:
           test -d "$ROOT/FABLE"
           cp -a "$ROOT"/. .
 
-      - name: Fix malformed raw JSON prompt string
+      - name: Repair legacy raw JSON prompt if present
         shell: python
         run: |
           from pathlib import Path
           p = Path("FABLE/ViewModels/ChatViewModel.swift")
-          lines = p.read_text().splitlines()
-          for i, line in enumerate(lines):
-              if line.lstrip().startswith('"You are FABLE, a sharp, helpful personal AI assistant'):
-                  lines[i] = line.replace('            "', '            #"', 1) + '#'
-                  break
+          if not p.exists():
+              print("ChatViewModel.swift not present; skipping legacy repair")
           else:
-              raise SystemExit("Expected FABLE system prompt string not found")
-          p.write_text("\n".join(lines) + "\n")
+              lines = p.read_text().splitlines()
+              for i, line in enumerate(lines):
+                  if line.lstrip().startswith('"You are FABLE, a sharp, helpful personal AI assistant'):
+                      lines[i] = line.replace('            "', '            #"', 1) + '#'
+                      p.write_text("\n".join(lines) + "\n")
+                      print("Applied legacy prompt repair")
+                      break
+              else:
+                  print("No legacy malformed prompt found; leaving refreshed source unchanged")
 
       - name: Remove replaced legacy files
         run: |
