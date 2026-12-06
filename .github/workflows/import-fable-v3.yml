@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           python3 -m pip install --user gdown
           export PATH="$HOME/.local/bin:$PATH"
-          gdown "https://drive.google.com/uc?id=1AwvgSRJRqIZFrIFvNH16W37zEjYc9WVo" -O "$RUNNER_TEMP/Fable-latest.zip"
+          gdown "https://drive.google.com/uc?id=12REOwsPlYqlm-Z1HMht_2NYaojp7sTJz" -O "$RUNNER_TEMP/Fable-latest.zip"
           test -s "$RUNNER_TEMP/Fable-latest.zip"
           unzip -t "$RUNNER_TEMP/Fable-latest.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
