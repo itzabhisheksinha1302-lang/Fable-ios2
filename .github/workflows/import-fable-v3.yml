@@ -298,18 +298,22 @@ jobs:
         shell: python
         run: |
           from pathlib import Path
+          import re
           p = Path("FABLE/Models/Mascot.swift")
           source = p.read_text()
-          old = "prompt: imgPrompt,\\n                        apiKey: settingsStore.geminiAPIKey,"
-          new = "prompt: imgPrompt,\\n                        apiKey: settingsStore.geminiAPIKey ?? \"\","
-          if old in source:
-              source = source.replace(old, new, 1)
-              p.write_text(source)
+          fixed, count = re.subn(
+              r"apiKey:\\s*settingsStore\\.geminiAPIKey(?!\\s*\\?\\?)",
+              'apiKey: settingsStore.geminiAPIKey ?? ""',
+              source,
+              count=1
+          )
+          if count:
+              p.write_text(fixed)
               print("Fixed optional API key in mascot image generation")
-          elif new in source:
+          elif 'apiKey: settingsStore.geminiAPIKey ?? ""' in source:
               print("Mascot image API key fix already present")
           else:
-              raise SystemExit("Expected mascot image API key call not found; refusing unsafe patch")
+              raise SystemExit("Expected mascot image API key call not found; refusing unsafe edit")
 
       - name: Commit imported source tree
         id: commit
