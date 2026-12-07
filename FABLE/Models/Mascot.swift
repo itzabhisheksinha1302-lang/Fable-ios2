@@ -531,7 +531,7 @@ final class MascotChatStore: ObservableObject {
                 if let imgPrompt = imgParsed.imagePrompt, self.customization(for: mascot).imageGenEnabled {
                     if let imgData = try? await aiService.generateImage(
                         prompt: imgPrompt,
-                        apiKey: settingsStore.geminiAPIKey,
+                        apiKey: settingsStore.geminiAPIKey ?? "",
                         providerKind: settingsStore.settings.providerKind,
                         timeoutSeconds: 45
                     ) {
