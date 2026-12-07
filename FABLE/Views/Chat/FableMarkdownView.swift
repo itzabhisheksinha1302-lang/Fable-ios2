@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Renders AI response prose in Editorial Serif or SF Pro with bold lead-ins,
 /// bullet lists, headings, fenced code blocks, dividers, Markdown tables,

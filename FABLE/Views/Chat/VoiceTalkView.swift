@@ -187,6 +187,15 @@ struct VoiceTalkView: View {
                 toggleListening()
             }
         }
+        .onChange(of: voiceService.isSpeaking) { speaking in
+            if !speaking && !isThinking && !isMuted && !voiceService.isRecording {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    if !isMuted && !voiceService.isSpeaking && !voiceService.isRecording && !isThinking {
+                        toggleListening()
+                    }
+                }
+            }
+        }
         .onDisappear {
             stopAllAudio()
         }

@@ -8,18 +8,26 @@ struct MascotCharacterView: View {
     var verb: MascotVerb = .playing
     var size: CGFloat = 76
     var animated: Bool = false
+    var prefer3D: Bool = true
 
     @State private var phase: Bool = false
 
     var body: some View {
-        ZStack {
-            Image("mascot_\(mascot.id)")
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
+        Group {
+            if prefer3D && animated && size >= 60 {
+                Mascot3DView(mascot: mascot, verb: verb)
+                    .frame(width: size, height: size)
+            } else {
+                ZStack {
+                    Image("mascot_\(mascot.id)")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: size, height: size)
 
-            if animated {
-                verbOverlay
+                    if animated {
+                        verbOverlay
+                    }
+                }
             }
         }
         .frame(width: size, height: size)

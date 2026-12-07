@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Native iOS 15 Liquid Glass virtual graph card supporting bar, line, and progress ring charts.
 struct FableChartCard: View {

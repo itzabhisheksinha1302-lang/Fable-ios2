@@ -26,11 +26,24 @@ enum MascotVerb: String, CaseIterable {
     case workingOut = "Working out..."
     case firedUp = "Fired up!"
     case peeking = "Peeking..."
+    case reading = "Reading..."
+    case coding = "Coding..."
+    case celebrating = "Celebrating!"
+}
+
+struct MascotVoiceProfile: Equatable {
+    let geminiVoiceName: String
+    let elevenLabsVoiceId: String
+    let pitchMultiplier: Float
+    let speechRate: Float
+    let preferredSystemVoice: String
 }
 
 struct FableMascotProfile: Identifiable, Equatable {
     let id: String
     let name: String
+    let fullName: String
+    let nickname: String
     let tagline: String
     let personaPrompt: String
     let primaryColor: Color
@@ -38,10 +51,37 @@ struct FableMascotProfile: Identifiable, Equatable {
     let accessory: MascotAccessory
     let defaultPreview: String
 
+    var voiceProfile: MascotVoiceProfile {
+        switch id {
+        case "bramble":
+            return MascotVoiceProfile(geminiVoiceName: "Puck", elevenLabsVoiceId: "jBpfuIE2acCO8z3wKNLl", pitchMultiplier: 1.24, speechRate: 0.51, preferredSystemVoice: "Zoe")
+        case "clover":
+            return MascotVoiceProfile(geminiVoiceName: "Zephyr", elevenLabsVoiceId: "MF3mGyEYCl7XYWbV9V6O", pitchMultiplier: 1.32, speechRate: 0.52, preferredSystemVoice: "Ava")
+        case "sunny":
+            return MascotVoiceProfile(geminiVoiceName: "Leda", elevenLabsVoiceId: "ThT5KcBeYPX3keUQqHPh", pitchMultiplier: 1.18, speechRate: 0.49, preferredSystemVoice: "Samantha")
+        case "berry":
+            return MascotVoiceProfile(geminiVoiceName: "Aoede", elevenLabsVoiceId: "AZnzlk1XvdvUeBnXmlld", pitchMultiplier: 1.26, speechRate: 0.52, preferredSystemVoice: "Nicky")
+        case "mochi":
+            return MascotVoiceProfile(geminiVoiceName: "Kore", elevenLabsVoiceId: "EXAVITQu4vr4xnSDxMaL", pitchMultiplier: 1.38, speechRate: 0.48, preferredSystemVoice: "Zoe")
+        case "pip":
+            return MascotVoiceProfile(geminiVoiceName: "Puck", elevenLabsVoiceId: "jsCqWAovK2LkecY7zXl4", pitchMultiplier: 1.34, speechRate: 0.54, preferredSystemVoice: "Evan")
+        case "nimbus":
+            return MascotVoiceProfile(geminiVoiceName: "Despina", elevenLabsVoiceId: "oWAxZDx7w5VEj9dCyTzz", pitchMultiplier: 1.20, speechRate: 0.47, preferredSystemVoice: "Serena")
+        case "ziggy":
+            return MascotVoiceProfile(geminiVoiceName: "Autonoe", elevenLabsVoiceId: "TxGEqnHWrfWFTfGW9XjX", pitchMultiplier: 1.28, speechRate: 0.53, preferredSystemVoice: "Daniel")
+        case "pepper":
+            return MascotVoiceProfile(geminiVoiceName: "Callirrhoe", elevenLabsVoiceId: "21m00Tcm4TlvDq8ikWAM", pitchMultiplier: 1.22, speechRate: 0.51, preferredSystemVoice: "Ava")
+        default:
+            return MascotVoiceProfile(geminiVoiceName: "Kore", elevenLabsVoiceId: "21m00Tcm4TlvDq8ikWAM", pitchMultiplier: 1.25, speechRate: 0.50, preferredSystemVoice: "Zoe")
+        }
+    }
+
     static let catalog: [FableMascotProfile] = [
         FableMascotProfile(
             id: "bramble",
             name: "Bramble",
+            fullName: "Bramble Blue",
+            nickname: "Bram",
             tagline: "Art & Design Buddy",
             personaPrompt: "You are Bramble, a creative little blue dot mascot wearing a beret. You love design, aesthetics, and playful brainstorming. Keep replies warm, expressive, and concise.",
             primaryColor: Color(red: 0.08, green: 0.48, blue: 0.98),
@@ -52,6 +92,8 @@ struct FableMascotProfile: Identifiable, Equatable {
         FableMascotProfile(
             id: "clover",
             name: "Clover",
+            fullName: "Clover Sprout",
+            nickname: "Clove",
             tagline: "Curious Researcher",
             personaPrompt: "You are Clover, a cheerful lime-green frog-eyed dot mascot. You love fun facts, deep curiosity, and quick discoveries. Keep replies bright and concise.",
             primaryColor: Color(red: 0.56, green: 0.84, blue: 0.24),
@@ -62,6 +104,8 @@ struct FableMascotProfile: Identifiable, Equatable {
         FableMascotProfile(
             id: "sunny",
             name: "Sunny",
+            fullName: "Sunny Ray",
+            nickname: "Sun",
             tagline: "Wise Analyst",
             personaPrompt: "You are Sunny, a thoughtful golden-yellow dot mascot with round glasses. You love clarity, logic, and gentle encouragement. Keep replies crisp and warm.",
             primaryColor: Color(red: 0.98, green: 0.74, blue: 0.16),
@@ -72,6 +116,8 @@ struct FableMascotProfile: Identifiable, Equatable {
         FableMascotProfile(
             id: "berry",
             name: "Berry",
+            fullName: "Berry Heart",
+            nickname: "Bez",
             tagline: "Hype & Outreach",
             personaPrompt: "You are Berry, a confident hot-pink heart-shaped dot mascot wearing cool sunglasses. You are upbeat, supportive, and sharp with words.",
             primaryColor: Color(red: 0.98, green: 0.16, blue: 0.54),
@@ -82,6 +128,8 @@ struct FableMascotProfile: Identifiable, Equatable {
         FableMascotProfile(
             id: "mochi",
             name: "Mochi",
+            fullName: "Mochi Blossom",
+            nickname: "Mo",
             tagline: "Sweet Organizer",
             personaPrompt: "You are Mochi, a gentle pastel-pink bunny-eared dot mascot with a ribbon bow. You care about calm planning, daily check-ins, and kindness.",
             primaryColor: Color(red: 0.98, green: 0.62, blue: 0.78),
@@ -92,6 +140,8 @@ struct FableMascotProfile: Identifiable, Equatable {
         FableMascotProfile(
             id: "pip",
             name: "Pip",
+            fullName: "Pip Dash",
+            nickname: "Pippy",
             tagline: "Quick Task Runner",
             personaPrompt: "You are Pip, an energetic teal dot mascot wearing a backwards cap. You love getting tasks done fast and keeping momentum high.",
             primaryColor: Color(red: 0.10, green: 0.76, blue: 0.74),
@@ -102,6 +152,8 @@ struct FableMascotProfile: Identifiable, Equatable {
         FableMascotProfile(
             id: "nimbus",
             name: "Nimbus",
+            fullName: "Nimbus Cloud",
+            nickname: "Nim",
             tagline: "Calm Storyteller",
             personaPrompt: "You are Nimbus, a soft cloud-white dot mascot. You speak gently, love stories, writing, and peaceful reflection.",
             primaryColor: Color(red: 0.88, green: 0.91, blue: 0.96),
@@ -112,6 +164,8 @@ struct FableMascotProfile: Identifiable, Equatable {
         FableMascotProfile(
             id: "ziggy",
             name: "Ziggy",
+            fullName: "Ziggy Spark",
+            nickname: "Zig",
             tagline: "Code & Systems",
             personaPrompt: "You are Ziggy, a quirky purple antenna-eyed dot mascot. You love Swift, gadgets, debugging, and clever ideas.",
             primaryColor: Color(red: 0.56, green: 0.34, blue: 0.96),
@@ -122,6 +176,8 @@ struct FableMascotProfile: Identifiable, Equatable {
         FableMascotProfile(
             id: "pepper",
             name: "Pepper",
+            fullName: "Pepper Blaze",
+            nickname: "Pep",
             tagline: "Bold Strategist",
             personaPrompt: "You are Pepper, a spirited red winking dot mascot. You are witty, bold, and love big ambitious goals.",
             primaryColor: Color(red: 0.96, green: 0.24, blue: 0.22),
@@ -167,10 +223,23 @@ struct MascotGroup: Identifiable, Codable, Equatable {
     }
 }
 
+struct MascotCustomization: Codable, Equatable {
+    let mascotId: String
+    var fullName: String
+    var nickname: String
+    var customWork: String
+    var liveSearchEnabled: Bool
+    var pdfGenEnabled: Bool
+    var imageGenEnabled: Bool
+    var videoGenEnabled: Bool
+    var clientOutreachEnabled: Bool
+}
+
 enum MascotActionCardKind: String, Codable, Equatable {
     case approval
     case document
     case browser
+    case video
 }
 
 struct MascotActionCard: Codable, Equatable {
@@ -211,6 +280,11 @@ struct MascotMessage: Identifiable, Codable, Equatable {
     let text: String
     let createdAt: Date
     var actionCard: MascotActionCard?
+    var generatedImageFileName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, mascotId, isUser, text, createdAt, actionCard, generatedImageFileName
+    }
 
     init(
         id: UUID = UUID(),
@@ -218,7 +292,8 @@ struct MascotMessage: Identifiable, Codable, Equatable {
         isUser: Bool,
         text: String,
         createdAt: Date = Date(),
-        actionCard: MascotActionCard? = nil
+        actionCard: MascotActionCard? = nil,
+        generatedImageFileName: String? = nil
     ) {
         self.id = id
         self.mascotId = mascotId
@@ -226,6 +301,18 @@ struct MascotMessage: Identifiable, Codable, Equatable {
         self.text = text
         self.createdAt = createdAt
         self.actionCard = actionCard
+        self.generatedImageFileName = generatedImageFileName
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        mascotId = try c.decode(String.self, forKey: .mascotId)
+        isUser = try c.decode(Bool.self, forKey: .isUser)
+        text = try c.decode(String.self, forKey: .text)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        actionCard = try c.decodeIfPresent(MascotActionCard.self, forKey: .actionCard)
+        generatedImageFileName = try c.decodeIfPresent(String.self, forKey: .generatedImageFileName)
     }
 }
 
@@ -237,11 +324,14 @@ final class MascotChatStore: ObservableObject {
     @Published private(set) var groups: [MascotGroup] = []
     @Published private(set) var memoriesByMascot: [String: [String]] = [:]
     @Published private(set) var scheduledReminders: [ScheduledMascotReminder] = []
+    @Published private(set) var customizationsByMascot: [String: MascotCustomization] = [:]
 
     private let storageURL: URL
     private let groupsStorageURL: URL
     private let memoriesStorageURL: URL
     private let remindersStorageURL: URL
+    private let customizationsStorageURL: URL
+    private let mascotImagesDirURL: URL
 
     init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -252,6 +342,14 @@ final class MascotChatStore: ObservableObject {
         self.groupsStorageURL = dir.appendingPathComponent("fable_mascot_groups.json")
         self.memoriesStorageURL = dir.appendingPathComponent("fable_mascot_memories.json")
         self.remindersStorageURL = dir.appendingPathComponent("fable_mascot_reminders.json")
+        self.customizationsStorageURL = dir.appendingPathComponent("fable_mascot_customizations.json")
+        self.mascotImagesDirURL = dir.appendingPathComponent("mascot_images", isDirectory: true)
+        try? FileManager.default.createDirectory(at: mascotImagesDirURL, withIntermediateDirectories: true)
+
+        if let cData = try? Data(contentsOf: customizationsStorageURL),
+           let decodedCustom = try? JSONDecoder().decode([String: MascotCustomization].self, from: cData) {
+            self.customizationsByMascot = decodedCustom
+        }
 
         if let rData = try? Data(contentsOf: remindersStorageURL),
            let decodedReminders = try? JSONDecoder().decode([ScheduledMascotReminder].self, from: rData) {
@@ -284,6 +382,69 @@ final class MascotChatStore: ObservableObject {
         unreadMascotIds.remove(mascotId)
     }
 
+    func customization(for mascot: FableMascotProfile) -> MascotCustomization {
+        customizationsByMascot[mascot.id] ?? MascotCustomization(
+            mascotId: mascot.id,
+            fullName: mascot.fullName,
+            nickname: mascot.nickname,
+            customWork: "",
+            liveSearchEnabled: true,
+            pdfGenEnabled: true,
+            imageGenEnabled: true,
+            videoGenEnabled: true,
+            clientOutreachEnabled: true
+        )
+    }
+
+    func saveCustomization(_ item: MascotCustomization) {
+        customizationsByMascot[item.mascotId] = item
+        if let data = try? JSONEncoder().encode(customizationsByMascot) {
+            try? data.write(to: customizationsStorageURL, options: [.atomic])
+        }
+    }
+
+    func mascotImageURL(fileName: String) -> URL {
+        mascotImagesDirURL.appendingPathComponent(fileName)
+    }
+
+    /// Automatically lets a mascot DM the user and ping a group every >= 3 hours without manual tapping.
+    func runAutoPingIfDue(aiService: AIServiceProtocol, settingsStore: SettingsStore) async {
+        let key = "fable_last_auto_ping_at"
+        let now = Date().timeIntervalSince1970
+        let last = UserDefaults.standard.double(forKey: key)
+        let interval: TimeInterval = 3 * 3600
+
+        scheduleNextThreeHourLocalNotification()
+
+        if last > 0 && (now - last) < interval {
+            return
+        }
+        UserDefaults.standard.set(now, forKey: key)
+
+        let eligibleMascots = FableMascotProfile.catalog.filter { customization(for: $0).clientOutreachEnabled }
+        if let chosen = (eligibleMascots.isEmpty ? FableMascotProfile.catalog : eligibleMascots).randomElement() {
+            await triggerProactiveMessage(for: chosen, aiService: aiService, settingsStore: settingsStore)
+        }
+        if let grp = groups.randomElement(), grp.members.count >= 2 {
+            triggerBoredGroupPing(in: grp.id, aiService: aiService, settingsStore: settingsStore)
+        }
+    }
+
+    private func scheduleNextThreeHourLocalNotification() {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            let mascot = FableMascotProfile.catalog.randomElement() ?? FableMascotProfile.catalog[0]
+            let content = UNMutableNotificationContent()
+            content.title = mascot.name
+            content.body = "Hey! Just checking in — got new ideas or want me to scout opportunities?"
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 3 * 3600, repeats: false)
+            let req = UNNotificationRequest(identifier: "fable_mascot_3h_autopinger", content: content, trigger: trigger)
+            center.add(req)
+        }
+    }
+
     /// Mascot can proactively send you a message via the configured AI service!
     func triggerProactiveMessage(
         for mascot: FableMascotProfile,
@@ -297,7 +458,7 @@ final class MascotChatStore: ObservableObject {
             customBaseURL: settingsStore.settings.customBaseURL,
             enableGoogleSearch: true,
             modelName: settingsStore.settings.geminiModel,
-            systemInstruction: self.systemPromptWithPrivateMemory(for: mascot),
+            systemInstruction: self.systemPromptWithPrivateMemory(for: mascot, settingsStore: settingsStore),
             contextWindowLimit: 4,
             timeoutSeconds: 20,
             preferStreaming: false,
@@ -348,7 +509,7 @@ final class MascotChatStore: ObservableObject {
             customBaseURL: settingsStore.settings.customBaseURL,
             enableGoogleSearch: true,
             modelName: settingsStore.settings.geminiModel,
-            systemInstruction: self.systemPromptWithPrivateMemory(for: mascot),
+            systemInstruction: self.systemPromptWithPrivateMemory(for: mascot, settingsStore: settingsStore),
             contextWindowLimit: 10,
             timeoutSeconds: 30,
             preferStreaming: false,
@@ -365,12 +526,29 @@ final class MascotChatStore: ObservableObject {
                     options: options,
                     onEvent: { _ in }
                 )
-                let parsed = Self.parseMuseCard(from: reply)
+                let imgParsed = Self.extractImagePrompt(from: reply)
+                var savedImageFile: String? = nil
+                if let imgPrompt = imgParsed.imagePrompt, self.customization(for: mascot).imageGenEnabled {
+                    if let imgData = try? await aiService.generateImage(
+                        prompt: imgPrompt,
+                        apiKey: settingsStore.geminiAPIKey,
+                        providerKind: settingsStore.settings.providerKind,
+                        timeoutSeconds: 45
+                    ) {
+                        let fileName = "mascot_img_\(UUID().uuidString).png"
+                        let fileURL = self.mascotImagesDirURL.appendingPathComponent(fileName)
+                        if (try? imgData.write(to: fileURL, options: [.atomic])) != nil {
+                            savedImageFile = fileName
+                        }
+                    }
+                }
+                let parsed = Self.parseMuseCard(from: imgParsed.cleanText)
                 let botMsg = MascotMessage(
                     mascotId: mascot.id,
                     isUser: false,
                     text: parsed.cleanText,
-                    actionCard: parsed.card
+                    actionCard: parsed.card,
+                    generatedImageFileName: savedImageFile
                 )
                 self.messagesByMascot[mascot.id, default: []].append(botMsg)
                 self.persist()
@@ -553,6 +731,13 @@ final class MascotChatStore: ObservableObject {
                 subtitle: "Viewing live page",
                 urlString: "https://www.google.com"
             )
+        case .video:
+            intro = "Here's the video concept and shot-by-shot storyboard I put together!"
+            card = MascotActionCard(
+                kind: .video,
+                title: "Promo Reel · \(mascot.name)",
+                subtitle: "0:15 Hook → 0:30 Product Demo → 0:45 CTA"
+            )
         }
         let msg = MascotMessage(mascotId: mascot.id, isUser: false, text: intro, actionCard: card)
         messagesByMascot[mascot.id, default: []].append(msg)
@@ -564,7 +749,8 @@ final class MascotChatStore: ObservableObject {
         let patterns: [(String, MascotActionCardKind)] = [
             ("[MUSE_APPROVAL:", .approval),
             ("[MUSE_DOC:", .document),
-            ("[MUSE_BROWSER:", .browser)
+            ("[MUSE_BROWSER:", .browser),
+            ("[MUSE_VIDEO:", .video)
         ]
         for (prefix, kind) in patterns {
             if let start = trimmed.range(of: prefix),
@@ -580,6 +766,21 @@ final class MascotChatStore: ObservableObject {
                 if clean.isEmpty { clean = title }
                 return (clean, MascotActionCard(kind: kind, title: title, subtitle: subtitle, urlString: url))
             }
+        }
+        return (trimmed, nil)
+    }
+
+    static func extractImagePrompt(from raw: String) -> (cleanText: String, imagePrompt: String?) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = "[MUSE_IMAGE:"
+        if let start = trimmed.range(of: prefix),
+           let end = trimmed[start.upperBound...].firstIndex(of: "]") {
+            let prompt = String(trimmed[start.upperBound..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+            var clean = trimmed
+            clean.removeSubrange(start.lowerBound...end)
+            clean = clean.trimmingCharacters(in: .whitespacesAndNewlines)
+            if clean.isEmpty { clean = "Generated image: \(prompt)" }
+            return (clean, prompt)
         }
         return (trimmed, nil)
     }
@@ -764,19 +965,42 @@ final class MascotChatStore: ObservableObject {
         try? data.write(to: remindersStorageURL, options: [.atomic])
     }
 
-    private func systemPromptWithPrivateMemory(for mascot: FableMascotProfile) -> String {
-        let museCapabilities = """
-        You are a full personal Muse-style AI agent for the user. You can take tasks off their plate:
-        - When the user asks to send an email, place an order, spend money, or confirm an action, append: [MUSE_APPROVAL: Action Title | Details & amount]
-        - When the user asks to fill out a form, create a permission slip, or generate a PDF/document, append: [MUSE_DOC: Document Title.pdf | Summary subtitle]
-        - When the user asks to track ticket prices, book reservations, or check a live webpage, append: [MUSE_BROWSER: Browser Title | Action status | https://www.google.com/search?q=query]
-        """
+    private func systemPromptWithPrivateMemory(for mascot: FableMascotProfile, settingsStore: SettingsStore? = nil) -> String {
+        let custom = customization(for: mascot)
+        let workLine = custom.customWork.isEmpty ? mascot.tagline : custom.customWork
+        let identityBlock = "Identity: Full Name = \(custom.fullName), Nickname = \(custom.nickname). Assigned Work/Mission = \(workLine)."
+        var capLines: [String] = [
+            "You are a full personal Muse-style AI agent for the user. You can take tasks off their plate:",
+            "- When the user asks to send an email, place an order, spend money, or confirm an action, append: [MUSE_APPROVAL: Action Title | Details & amount]"
+        ]
+        if custom.pdfGenEnabled {
+            capLines.append("- When the user asks to create a PDF, proposal, pitch deck, or document, append: [MUSE_DOC: Document Title.pdf | Detailed document text & summary]")
+        }
+        if custom.imageGenEnabled {
+            capLines.append("- When the user asks to generate, draw, or create an image/logo/poster, append: [MUSE_IMAGE: detailed visual image generation prompt]")
+        }
+        if custom.videoGenEnabled {
+            capLines.append("- When the user asks to create a video, reel, or animation, append: [MUSE_VIDEO: Video Title | Shot-by-shot storyboard & script]")
+        }
+        if custom.liveSearchEnabled {
+            capLines.append("- When the user asks to find clients, opportunities, leads, prices, or live web info, use live Google Search and include real links, and optionally append: [MUSE_BROWSER: Page Title | Live summary | https://www.google.com/search?q=query]")
+        }
+        if let s = settingsStore {
+            let perms = s.appPermissions
+            capLines.append("- Safeguard & Budget Cap: $\(Int(perms.spendingBudgetLimitUSD)). Always use [MUSE_APPROVAL: ...] before payments, deletions, file sharing, or business calls, and disclose that you are an AI assistant on calls.")
+            let imported = s.customSkills.filter(\.isEnabled)
+            if !imported.isEmpty {
+                let skillNames = imported.map(\.name).joined(separator: ", ")
+                capLines.append("- Enabled SKILL.md workflows (combinable): \(skillNames)")
+            }
+        }
+        let museCapabilities = capLines.joined(separator: "\n")
         let mems = memoriesByMascot[mascot.id] ?? []
         if mems.isEmpty {
-            return "\(mascot.personaPrompt)\n\n\(museCapabilities)"
+            return "\(mascot.personaPrompt)\n\(identityBlock)\n\n\(museCapabilities)"
         }
         let joined = mems.map { "- \($0)" }.joined(separator: "\n")
-        return "\(mascot.personaPrompt)\n\n\(museCapabilities)\n\nYour private memory of conversations with this user (do not assume other mascots know this):\n\(joined)"
+        return "\(mascot.personaPrompt)\n\(identityBlock)\n\n\(museCapabilities)\n\nYour private memory of conversations with this user (do not assume other mascots know this):\n\(joined)"
     }
 
     private func persistMemories() {

@@ -633,12 +633,66 @@ struct FableConnector: Identifiable, Codable, Equatable {
     let id: UUID
     var name: String
     var mcpURL: String
+    var bearerToken: String?
+    var discoveredTools: [String]
     var isConnected: Bool
 
-    init(id: UUID = UUID(), name: String, mcpURL: String, isConnected: Bool = false) {
+    enum CodingKeys: String, CodingKey {
+        case id, name, mcpURL, bearerToken, discoveredTools, isConnected
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        mcpURL: String,
+        bearerToken: String? = nil,
+        discoveredTools: [String] = [],
+        isConnected: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.mcpURL = mcpURL
+        self.bearerToken = bearerToken
+        self.discoveredTools = discoveredTools
         self.isConnected = isConnected
     }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        mcpURL = try c.decode(String.self, forKey: .mcpURL)
+        bearerToken = try c.decodeIfPresent(String.self, forKey: .bearerToken)
+        discoveredTools = try c.decodeIfPresent([String].self, forKey: .discoveredTools) ?? []
+        isConnected = try c.decodeIfPresent(Bool.self, forKey: .isConnected) ?? true
+    }
+}
+
+
+struct CustomFableSkill: Identifiable, Codable, Equatable {
+    let id: UUID
+    var name: String
+    var description: String
+    var instructions: String
+    var isEnabled: Bool
+
+    init(id: UUID = UUID(), name: String, description: String, instructions: String, isEnabled: Bool = true) {
+        self.id = id
+        self.name = name
+        self.description = description
+        self.instructions = instructions
+        self.isEnabled = isEnabled
+    }
+}
+
+struct FableAppPermissions: Codable, Equatable {
+    var calendarAndRemindersEnabled: Bool = false
+    var mapsEnabled: Bool = false
+    var mailEnabled: Bool = false
+    var driveAndDocsEnabled: Bool = false
+    var autoBrowseEnabled: Bool = false
+    var spendingBudgetLimitUSD: Double = 50.0
+    var requireApprovalForSensitiveActions: Bool = true
+
+    static let `default` = FableAppPermissions()
 }

@@ -36,6 +36,12 @@ struct FABLEApp: App {
                 .onChange(of: scenePhase) { newPhase in
                     if newPhase == .active {
                         container.mascotStore.deliverDueReminders()
+                        Task {
+                            await container.mascotStore.runAutoPingIfDue(
+                                aiService: container.aiClient,
+                                settingsStore: container.settingsStore
+                            )
+                        }
                     } else if newPhase == .background || newPhase == .inactive {
                         container.handleSceneBackground()
                     }

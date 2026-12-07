@@ -795,7 +795,7 @@ final class ChatViewModel: ObservableObject {
             2. Interactive Multi-Question Quiz (ONLY when the user explicitly asks for a quiz, test, or trivia—NEVER append this after normal answers):
                [FABLE_CHOICES: {"title":"Topic Quiz","questions":[{"prompt":"Question?","hint":"Short hint","options":["Option A","Option B","Option C","Option D"],"correctIndex":0,"explanation":"Why A is right."}]}]
             3. Downloadable PDF Documents: [FABLE_DOC: {"title":"Document Title","body":"Full document text..."}]
-            4. Stacked Spec Cards: [FABLE_CARDS: {"heading":"Heading","items":[{"icon":"sparkles","title":"Item","detail":"Description"}]}]
+            4. Stacked Spec Cards (PREFERRED whenever listing 2+ options, steps, tools, features, or recommendations in normal chat so the UI shows crisp visual cards!): [FABLE_CARDS: {"heading":"Heading","items":[{"icon":"sparkles","title":"Item","detail":"Description"}]}]
             5. Flow Diagrams: [FABLE_FLOW: {"steps":[{"title":"Step 1","subtitle":"Detail"}],"splitRow":[{"title":"A","subtitle":"Sub"},{"title":"B","subtitle":"Sub"}],"caption":"Caption"}]
             6. Suggested Follow-Ups (2-3 short questions): [FABLE_FOLLOWUPS: ["Follow-up 1?","Follow-up 2?"]]
             """#
@@ -815,6 +815,25 @@ final class ChatViewModel: ObservableObject {
             parts.append(skill.instructionFragment)
         }
 
+        let enabledCustomSkills = settingsStore.customSkills.filter(\.isEnabled)
+        if !enabledCustomSkills.isEmpty {
+            let block = enabledCustomSkills.map { "Skill [\($0.name)]: \($0.instructions)" }.joined(separator: "\n")
+            parts.append("User-imported SKILL.md workflows (can be combined in one prompt):\n\(block)")
+        }
+
+        let perms = settingsStore.appPermissions
+        var enabledApps: [String] = []
+        if perms.calendarAndRemindersEnabled { enabledApps.append("Calendar & Reminders") }
+        if perms.mapsEnabled { enabledApps.append("Maps") }
+        if perms.mailEnabled { enabledApps.append("Mail") }
+        if perms.driveAndDocsEnabled { enabledApps.append("Drive & Docs") }
+        if perms.autoBrowseEnabled { enabledApps.append("In-App Auto Browse") }
+        let appsDesc = enabledApps.isEmpty ? "None enabled yet (user can enable them in Skills & Apps)" : enabledApps.joined(separator: ", ")
+        let approvalRule = perms.requireApprovalForSensitiveActions
+            ? "Always ask explicit user approval before any payment, deletion, file sharing, or business call, and disclose AI identity on calls."
+            : "Confirm major irreversible steps."
+        parts.append("Connected Apps: \(appsDesc). Approval Budget Cap: $\(Int(perms.spendingBudgetLimitUSD)). Safeguard: \(approvalRule)")
+
         let installedPlugins = FablePlugin.catalog.filter { settingsStore.settings.installedPluginIds.contains($0.id) }
         if !installedPlugins.isEmpty {
             let names = installedPlugins.map(\.name).joined(separator: ", ")
@@ -822,8 +841,11 @@ final class ChatViewModel: ObservableObject {
         }
 
         if !settingsStore.customConnectors.isEmpty {
-            let connList = settingsStore.customConnectors.map { "\($0.name) (\($0.mcpURL))" }.joined(separator: ", ")
-            parts.append("Configured MCP connectors: \(connList).")
+            let connList = settingsStore.customConnectors.map { conn in
+                let toolsPart = conn.discoveredTools.isEmpty ? "" : " [tools: \(conn.discoveredTools.joined(separator: ", "))]"
+                return "\(conn.name) (\(conn.mcpURL))\(toolsPart)"
+            }.joined(separator: "; ")
+            parts.append("Connected MCP servers & tools: \(connList).")
         }
 
         return parts.joined(separator: "\n\n")

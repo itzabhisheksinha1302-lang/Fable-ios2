@@ -19,7 +19,11 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
 
     private let synthesizer = AVSpeechSynthesizer()
     private var audioPlayer: AVAudioPlayer?
-    private var neuralTTSQueue: [String] = []
+    private struct NeuralQueueItem {
+        let text: String
+        let voiceProfile: MascotVoiceProfile?
+    }
+    private var neuralTTSQueue: [NeuralQueueItem] = []
     private var isPlayingNeuralQueue = false
     var neuralAPIKey: String? = nil
 
@@ -124,8 +128,12 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
+
+            audioEngine.stop()
+            audioEngine.inputNode.removeTap(onBus: 0)
+            audioEngine.reset()
 
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
@@ -133,6 +141,10 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
 
             let inputNode = audioEngine.inputNode
             let recordingFormat = inputNode.outputFormat(forBus: 0)
+            guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
+                errorMessage = "Microphone audio format unavailable. Please try again."
+                return
+            }
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { buffer, _ in
                 request.append(buffer)
             }
@@ -181,15 +193,15 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
 
     /// Speaks text using Gemini's studio-human neural TTS (`gemini-2.5-flash-preview-tts`, voice: Kore)
     /// when a Gemini API key is configured, falling back to AVSpeechSynthesizer if offline or unavailable.
-    func speakHuman(_ text: String, geminiAPIKey: String?) {
+    func speakHuman(_ text: String, geminiAPIKey: String?, voiceProfile: MascotVoiceProfile? = nil) {
         let cleaned = cleanForSpeech(text)
         guard !cleaned.isEmpty else { return }
         if let key = geminiAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
             self.neuralAPIKey = key
-            neuralTTSQueue.append(cleaned)
+            neuralTTSQueue.append(NeuralQueueItem(text: cleaned, voiceProfile: voiceProfile))
             processNeuralQueueIfNeeded()
         } else {
-            enqueueSpeak(cleaned)
+            enqueueSpeak(cleaned, voiceProfile: voiceProfile)
         }
     }
 
@@ -206,30 +218,39 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
         guard !isPlayingNeuralQueue, !neuralTTSQueue.isEmpty else { return }
         guard let key = neuralAPIKey, !key.isEmpty else {
             let next = neuralTTSQueue.removeFirst()
-            enqueueSpeak(next)
+            enqueueSpeak(next.text, voiceProfile: next.voiceProfile)
             return
         }
         isPlayingNeuralQueue = true
-        let nextText = neuralTTSQueue.removeFirst()
+        let nextItem = neuralTTSQueue.removeFirst()
+        let nextText = nextItem.text
+        let profile = nextItem.voiceProfile
         isSpeaking = true
 
         Task {
             do {
                 let audioData: Data
                 if !key.hasPrefix("AIza") {
-                    audioData = try await fetchElevenLabsMP3(text: nextText, apiKey: key)
+                    let voiceId = profile?.elevenLabsVoiceId ?? "21m00Tcm4TlvDq8ikWAM"
+                    audioData = try await fetchElevenLabsMP3(text: nextText, apiKey: key, voiceId: voiceId)
                 } else {
-                    audioData = try await fetchGeminiNeuralWAV(text: nextText, apiKey: key)
+                    let voiceName = profile?.geminiVoiceName ?? "Kore"
+                    audioData = try await fetchGeminiNeuralWAV(text: nextText, apiKey: key, voiceName: voiceName)
                 }
                 await MainActor.run {
                     do {
-                        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+                        try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
                         try AVAudioSession.sharedInstance().setActive(true)
                         let player = try AVAudioPlayer(data: audioData)
+                        if profile != nil {
+                            player.enableRate = true
+                            player.rate = 1.05
+                        }
                         self.audioPlayer = player
                         player.prepareToPlay()
                         player.play()
-                        let duration = max(0.3, player.duration)
+                        let playbackRate = Double(player.rate > 0 ? player.rate : 1.0)
+                        let duration = max(0.3, player.duration / playbackRate)
                         DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.05) {
                             self.isPlayingNeuralQueue = false
                             if self.neuralTTSQueue.isEmpty {
@@ -240,13 +261,13 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
                         }
                     } catch {
                         self.isPlayingNeuralQueue = false
-                        self.enqueueSpeak(nextText)
+                        self.enqueueSpeak(nextText, voiceProfile: profile)
                     }
                 }
             } catch {
                 await MainActor.run {
                     self.isPlayingNeuralQueue = false
-                    self.enqueueSpeak(nextText)
+                    self.enqueueSpeak(nextText, voiceProfile: profile)
                 }
             }
         }
@@ -279,7 +300,7 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
         return data
     }
 
-    private func fetchGeminiNeuralWAV(text: String, apiKey: String) async throws -> Data {
+    private func fetchGeminiNeuralWAV(text: String, apiKey: String, voiceName: String = "Kore") async throws -> Data {
         guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=\(apiKey)") else {
             throw URLError(.badURL)
         }
@@ -293,7 +314,7 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
                 "responseModalities": ["AUDIO"],
                 "speechConfig": [
                     "voiceConfig": [
-                        "prebuiltVoiceConfig": ["voiceName": "Kore"]
+                        "prebuiltVoiceConfig": ["voiceName": voiceName]
                     ]
                 ]
             ]
@@ -358,7 +379,7 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
         guard !cleaned.isEmpty else { return }
 
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             // Continue with default session if category change fails
@@ -370,35 +391,39 @@ final class VoiceInputService: NSObject, ObservableObject, AVSpeechSynthesizerDe
     }
 
     /// Queues a sentence/clause without interrupting current speech so FABLE speaks live as it types.
-    func enqueueSpeak(_ chunk: String) {
+    func enqueueSpeak(_ chunk: String, voiceProfile: MascotVoiceProfile? = nil) {
         let cleaned = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {}
-        let utterance = makeHumanUtterance(for: cleaned)
+        let utterance = makeHumanUtterance(for: cleaned, voiceProfile: voiceProfile)
         isSpeaking = true
         synthesizer.speak(utterance)
     }
 
-    private func makeHumanUtterance(for text: String) -> AVSpeechUtterance {
+    private func makeHumanUtterance(for text: String, voiceProfile: MascotVoiceProfile? = nil) -> AVSpeechUtterance {
         let clean = text
             .replacingOccurrences(of: "**", with: "")
             .replacingOccurrences(of: "__", with: "")
             .replacingOccurrences(of: "`", with: "")
             .replacingOccurrences(of: "#", with: "")
         let utterance = AVSpeechUtterance(string: clean)
-        utterance.rate = 0.49
-        utterance.pitchMultiplier = 1.04
+        utterance.rate = voiceProfile?.speechRate ?? 0.49
+        utterance.pitchMultiplier = voiceProfile?.pitchMultiplier ?? 1.04
         utterance.preUtteranceDelay = 0.02
         utterance.postUtteranceDelay = 0.06
-        utterance.voice = Self.bestHumanVoice()
+        utterance.voice = Self.bestHumanVoice(preferredName: voiceProfile?.preferredSystemVoice)
         return utterance
     }
 
-    private static func bestHumanVoice() -> AVSpeechSynthesisVoice? {
+    private static func bestHumanVoice(preferredName: String? = nil) -> AVSpeechSynthesisVoice? {
         let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") }
+        if let preferredName,
+           let exact = voices.first(where: { $0.name.localizedCaseInsensitiveContains(preferredName) }) {
+            return exact
+        }
         let preferredNames = ["Zoe", "Ava", "Evan", "Nicky", "Samantha", "Daniel", "Serena"]
         if #available(iOS 16.0, *) {
             if let premium = voices.first(where: { $0.quality == .premium && preferredNames.contains(where: $0.name.contains) })

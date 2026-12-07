@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Dedicated Mascot Chat screen combining the iOS 27 Messages Liquid Glass UI
 /// (Screenshot_20261206-161553.jpg) with animated Mascot blank-page verbs:
@@ -19,6 +20,8 @@ struct MascotChatView: View {
     @State private var showingPlusMenu = false
     @State private var pipBrowserURL: URL?
     @State private var showingStage = true
+    @State private var showingAbout = false
+    @State private var showingCall = false
     @FocusState private var inputFocused: Bool
 
     private var messages: [MascotMessage] {
@@ -170,6 +173,19 @@ struct MascotChatView: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 10)
         }
+        .sheet(isPresented: $showingAbout) {
+            MascotAboutView(
+                mascot: mascot,
+                onStartCall: { showingCall = true },
+                onStartConference: { showingCall = true }
+            )
+            .environmentObject(mascotStore)
+        }
+        .fullScreenCover(isPresented: $showingCall) {
+            MascotCallView(initialMascots: [mascot])
+                .environmentObject(container)
+                .environmentObject(mascotStore)
+        }
         .onAppear {
             showingStage = true
             currentVerb = MascotVerb.allCases.randomElement() ?? .dancing
@@ -192,58 +208,79 @@ struct MascotChatView: View {
 
             Spacer()
 
-            // iOS 27 Messages style: overlapping circular avatar + Liquid Glass name capsule
-            VStack(spacing: -8) {
-                Circle()
-                    .fill(mascot.backdropColor)
-                    .frame(width: 44, height: 44)
-                    .overlay(MascotCharacterView(mascot: mascot, size: 38, animated: false))
-                    .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2))
-                    .zIndex(2)
+            // iOS 27 Messages style: overlapping circular avatar + Liquid Glass name capsule (tap for About)
+            Button {
+                FableHaptics.light()
+                showingAbout = true
+            } label: {
+                VStack(spacing: -8) {
+                    Circle()
+                        .fill(mascot.backdropColor)
+                        .frame(width: 44, height: 44)
+                        .overlay(MascotCharacterView(mascot: mascot, size: 38, animated: false))
+                        .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2))
+                        .zIndex(2)
 
-                HStack(spacing: 4) {
-                    Text(mascot.name)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(.primary)
+                    HStack(spacing: 4) {
+                        Text(mascotStore.customization(for: mascot).nickname)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.primary)
 
-                    if mascotStore.isSending {
-                        Text("· \(currentVerb.rawValue)")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                    } else {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.secondary)
+                        if mascotStore.isSending {
+                            Text("· \(currentVerb.rawValue)")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        } else {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.secondary)
+                        }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .padding(.bottom, 5)
+                    .fableGlassCapsule()
+                    .zIndex(1)
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, 5)
-                .fableGlassCapsule()
-                .zIndex(1)
             }
+            .buttonStyle(.plain)
 
             Spacer()
 
-            Button {
-                withAnimation(FableMotion.bouncy) { showingStage = false }
-                Task {
-                    await mascotStore.triggerProactiveMessage(
-                        for: mascot,
-                        aiService: container.aiClient,
-                        settingsStore: container.settingsStore
-                    )
+            HStack(spacing: 8) {
+                Button {
+                    FableHaptics.light()
+                    showingCall = true
+                } label: {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .frame(width: 38, height: 38)
+                        .fableGlassCircle()
                 }
-            } label: {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(FablePalette.blue)
-                    .frame(width: 40, height: 40)
-                    .fableGlassCircle()
+                .buttonStyle(FablePressStyle())
+                .accessibilityLabel("Call \(mascot.name)")
+
+                Button {
+                    withAnimation(FableMotion.bouncy) { showingStage = false }
+                    Task {
+                        await mascotStore.triggerProactiveMessage(
+                            for: mascot,
+                            aiService: container.aiClient,
+                            settingsStore: container.settingsStore
+                        )
+                    }
+                } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(FablePalette.blue)
+                        .frame(width: 38, height: 38)
+                        .fableGlassCircle()
+                }
+                .buttonStyle(FablePressStyle())
+                .accessibilityLabel("Let \(mascot.name) message first")
             }
-            .buttonStyle(FablePressStyle())
-            .accessibilityLabel("Let \(mascot.name) message first")
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
@@ -271,9 +308,21 @@ struct MascotChatView: View {
                 }
             }
 
-            plusMenuRow(icon: "paintbrush.fill", color: FablePalette.blue, title: "Draw Together") {
+            plusMenuRow(icon: "briefcase.fill", color: .indigo, title: "Find Clients & Leads") {
                 showingPlusMenu = false
-                draft = "Let's draw or brainstorm something fun together!"
+                draft = "Search live for client opportunities and leads for my work!"
+                send()
+            }
+
+            plusMenuRow(icon: "photo.fill", color: FablePalette.blue, title: "Generate Image") {
+                showingPlusMenu = false
+                draft = "Generate a crisp, creative image for my project"
+                send()
+            }
+
+            plusMenuRow(icon: "film.fill", color: .pink, title: "Video Storyboard") {
+                showingPlusMenu = false
+                draft = "Create a short promo video storyboard & script"
                 send()
             }
 
@@ -364,7 +413,7 @@ struct MascotChatView: View {
         VStack(spacing: 16) {
             Spacer()
 
-            MascotCharacterView(mascot: mascot, verb: currentVerb, size: 120, animated: true)
+            MascotCharacterView(mascot: mascot, verb: currentVerb, size: 190, animated: true)
 
             Text("\(mascot.name) is \(currentVerb.rawValue.lowercased())")
                 .font(.system(size: 16, weight: .semibold))
@@ -435,7 +484,42 @@ struct MascotChatView: View {
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous)
                     )
 
-                if !msg.isUser { Spacer(minLength: 56) }
+                if !msg.isUser {
+                    Button {
+                        FableHaptics.light()
+                        container.voiceService.speakHuman(
+                            msg.text,
+                            geminiAPIKey: container.settingsStore.resolvedHumanVoiceKey,
+                            voiceProfile: mascot.voiceProfile
+                        )
+                    } label: {
+                        Image(systemName: "speaker.wave.2.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .frame(width: 26, height: 26)
+                            .background(Color.primary.opacity(0.05), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 32)
+                }
+            }
+
+            if let fileName = msg.generatedImageFileName, !msg.isUser {
+                let fileURL = mascotStore.mascotImageURL(fileName: fileName)
+                if let uiImage = UIImage(contentsOfFile: fileURL.path) {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(maxWidth: 260, maxHeight: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                        )
+                        .onTapGesture {
+                            router.presentShare(url: fileURL)
+                        }
+                }
             }
 
             if let card = msg.actionCard, !msg.isUser {
@@ -530,6 +614,45 @@ struct MascotChatView: View {
                             Text(card.subtitle)
                                 .font(.system(size: 11.5))
                                 .foregroundColor(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer()
+                    Button {
+                        if let pdfURL = exportMascotPDF(title: card.title, body: card.subtitle) {
+                            router.presentShare(url: pdfURL)
+                        }
+                    } label: {
+                        Text("Open")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .frame(height: 28)
+                            .background(FablePalette.blue, in: Capsule())
+                    }
+                    .buttonStyle(FablePressStyle())
+                }
+
+            case .video:
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(
+                            LinearGradient(colors: [.pink, .purple], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        )
+                        .frame(width: 36, height: 36)
+                        .overlay(
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(.white)
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(card.title)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                        if !card.subtitle.isEmpty {
+                            Text(card.subtitle)
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.secondary)
                         }
                     }
                     Spacer()
@@ -590,5 +713,21 @@ struct MascotChatView: View {
             aiService: container.aiClient,
             settingsStore: container.settingsStore
         )
+    }
+
+    private func exportMascotPDF(title: String, body: String) -> URL? {
+        let safe = title.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileName = safe.hasSuffix(".pdf") ? safe : "\(safe.isEmpty ? "Mascot_Brief" : safe).pdf"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let data = UIGraphicsPDFRenderer(bounds: bounds).pdfData { ctx in
+            ctx.beginPage()
+            let tAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 22, weight: .bold), .foregroundColor: UIColor.black]
+            let bAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13.5, weight: .regular), .foregroundColor: UIColor.darkGray]
+            title.draw(in: CGRect(x: 48, y: 48, width: 516, height: 40), withAttributes: tAttrs)
+            body.draw(in: CGRect(x: 48, y: 100, width: 516, height: 644), withAttributes: bAttrs)
+        }
+        try? data.write(to: url, options: [.atomic])
+        return url
     }
 }

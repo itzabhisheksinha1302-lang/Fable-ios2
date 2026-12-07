@@ -4,10 +4,14 @@ import Combine
 final class SettingsStore: ObservableObject {
     @Published private(set) var settings: AppSettings
     @Published private(set) var customConnectors: [FableConnector]
+    @Published var customSkills: [CustomFableSkill] = []
+    @Published var appPermissions: FableAppPermissions = .default
 
     private let defaults: UserDefaults
     private let storageKey: String
     private let connectorsKey: String
+    private let customSkillsKey = "fable.custom_skills.v1"
+    private let appPermissionsKey = "fable.app_permissions.v1"
     private let keychain: KeychainStoring
 
     init(
@@ -33,6 +37,15 @@ final class SettingsStore: ObservableObject {
             self.customConnectors = decodedConns
         } else {
             self.customConnectors = []
+        }
+
+        if let sData = defaults.data(forKey: customSkillsKey),
+           let decodedSkills = try? JSONDecoder().decode([CustomFableSkill].self, from: sData) {
+            self.customSkills = decodedSkills
+        }
+        if let pData = defaults.data(forKey: appPermissionsKey),
+           let decodedPerms = try? JSONDecoder().decode(FableAppPermissions.self, from: pData) {
+            self.appPermissions = decodedPerms
         }
     }
 
@@ -181,17 +194,87 @@ final class SettingsStore: ObservableObject {
         persist()
     }
 
-    func addConnector(name: String, mcpURL: String) {
+    func addConnector(
+        name: String,
+        mcpURL: String,
+        bearerToken: String? = nil,
+        discoveredTools: [String] = [],
+        isConnected: Bool = true
+    ) {
         let cleanedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanedURL = mcpURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedName.isEmpty, !cleanedURL.isEmpty else { return }
-        customConnectors.append(FableConnector(name: cleanedName, mcpURL: cleanedURL, isConnected: true))
+        let token = bearerToken?.trimmingCharacters(in: .whitespacesAndNewlines)
+        customConnectors.append(
+            FableConnector(
+                name: cleanedName,
+                mcpURL: cleanedURL,
+                bearerToken: (token?.isEmpty == true) ? nil : token,
+                discoveredTools: discoveredTools,
+                isConnected: isConnected
+            )
+        )
         persistConnectors()
     }
 
     func removeConnector(_ id: UUID) {
         customConnectors.removeAll(where: { $0.id == id })
         persistConnectors()
+    }
+
+    func saveAppPermissions(_ perms: FableAppPermissions) {
+        appPermissions = perms
+        if let data = try? JSONEncoder().encode(perms) {
+            defaults.set(data, forKey: appPermissionsKey)
+        }
+    }
+
+    func importSkill(fromMarkdown raw: String, fallbackName: String = "Imported Skill") {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        var name = fallbackName
+        var desc = "Imported SKILL.md workflow"
+        var body = trimmed
+
+        if trimmed.hasPrefix("---") {
+            let parts = trimmed.components(separatedBy: "---")
+            if parts.count >= 3 {
+                let frontmatter = parts[1]
+                body = parts.dropFirst(2).joined(separator: "---").trimmingCharacters(in: .whitespacesAndNewlines)
+                for line in frontmatter.components(separatedBy: .newlines) {
+                    let clean = line.trimmingCharacters(in: .whitespaces)
+                    if clean.lowercased().hasPrefix("name:") {
+                        let val = clean.dropFirst(5).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+                        if !val.isEmpty { name = val }
+                    } else if clean.lowercased().hasPrefix("description:") {
+                        let val = clean.dropFirst(12).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+                        if !val.isEmpty { desc = val }
+                    }
+                }
+            }
+        }
+
+        let skill = CustomFableSkill(name: name, description: desc, instructions: body, isEnabled: true)
+        customSkills.insert(skill, at: 0)
+        persistCustomSkills()
+    }
+
+    func toggleCustomSkill(_ id: UUID) {
+        guard let idx = customSkills.firstIndex(where: { $0.id == id }) else { return }
+        customSkills[idx].isEnabled.toggle()
+        persistCustomSkills()
+    }
+
+    func removeCustomSkill(_ id: UUID) {
+        customSkills.removeAll(where: { $0.id == id })
+        persistCustomSkills()
+    }
+
+    private func persistCustomSkills() {
+        if let data = try? JSONEncoder().encode(customSkills) {
+            defaults.set(data, forKey: customSkillsKey)
+        }
     }
 
     func resetAllSettings() {

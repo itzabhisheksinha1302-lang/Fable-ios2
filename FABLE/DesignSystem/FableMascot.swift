@@ -6,63 +6,144 @@ enum MascotMood {
     case listening
 }
 
-/// Expressive Liquid Glass FABLE companion mascot inspired by ChatGPT's breathing orb,
-/// Duolingo Duo's expressiveness, and Grok's companion aura.
+/// Home page companion featuring the user's exact winking mascot logo (`fable_logo_mascot`)
+/// performing live animated activities (no blue circle, no white dots).
 struct FableMascotView: View {
     let mood: MascotMood
-    @State private var breathe = false
-    @State private var blink = false
+
+    @State private var currentVerb: MascotVerb = MascotVerb.allCases.randomElement() ?? .playing
+    @State private var phase: Bool = false
+
+    private let activityTimer = Timer.publish(every: 4.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        ZStack {
-            // Soft outer aura
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            (mood == .listening ? Color.red : FablePalette.blue).opacity(mood == .idle ? 0.20 : 0.36),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 8,
-                        endRadius: 54
-                    )
-                )
-                .frame(width: 108, height: 108)
-                .scaleEffect(breathe ? 1.10 : 0.94)
-
-            // Liquid Glass companion sphere
+        VStack(spacing: 8) {
             ZStack {
                 FableMark()
-                    .frame(width: 44, height: 44)
-                    .offset(y: breathe ? -2 : 2)
+                    .frame(width: 112, height: 112)
+                    .offset(x: xOffset, y: yOffset)
+                    .rotationEffect(.degrees(rotationAngle))
+                    .scaleEffect(scaleAmount)
 
-                // Expressive subtle twin glint eyes on the upper blade
-                HStack(spacing: 5) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.92))
-                        .frame(width: 4, height: blink ? 1.5 : 5)
-                    Capsule()
-                        .fill(Color.white.opacity(0.92))
-                        .frame(width: 4, height: blink ? 1.5 : 5)
-                }
-                .offset(x: 3, y: -9)
+                activityOverlay
             }
-            .frame(width: 78, height: 78)
-            .fableGlassCircle(tint: mood == .listening ? .red : FablePalette.blue)
-            .scaleEffect(breathe ? 1.04 : 0.98)
+            .frame(width: 128, height: 120)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                FableHaptics.light()
+                withAnimation(FableMotion.bouncy) {
+                    currentVerb = MascotVerb.allCases.randomElement() ?? .dancing
+                }
+            }
+
+            Text(mood == .listening ? "Listening..." : (mood == .thinking ? "Thinking..." : currentVerb.rawValue))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(.secondary)
         }
         .onAppear {
-            withAnimation(.easeInOut(duration: mood == .idle ? 2.2 : 0.9).repeatForever(autoreverses: true)) {
-                breathe = true
-            }
-            Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { _ in
-                withAnimation(.easeInOut(duration: 0.12)) { blink = true }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                    withAnimation(.easeInOut(duration: 0.12)) { blink = false }
-                }
+            withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                phase = true
             }
         }
-        .accessibilityHidden(true)
+        .onReceive(activityTimer) { _ in
+            guard mood == .idle else { return }
+            withAnimation(FableMotion.bouncy) {
+                currentVerb = MascotVerb.allCases.randomElement() ?? .playing
+            }
+        }
+        .accessibilityLabel("Fable mascot \(currentVerb.rawValue)")
+    }
+
+    private var xOffset: CGFloat {
+        switch currentVerb {
+        case .dancing, .firedUp: return phase ? 9 : -9
+        case .drawing, .peeking: return phase ? 7 : -5
+        default: return 0
+        }
+    }
+
+    private var yOffset: CGFloat {
+        switch currentVerb {
+        case .playing, .cheering, .celebrating, .workingOut: return phase ? -10 : 4
+        case .dancing, .loving, .singing: return phase ? -6 : 3
+        case .crying: return phase ? 3 : 0
+        default: return phase ? -4 : 2
+        }
+    }
+
+    private var rotationAngle: Double {
+        switch currentVerb {
+        case .dancing, .workingOut: return phase ? 8 : -8
+        case .singing, .loving: return phase ? 5 : -5
+        case .drawing: return phase ? -6 : 6
+        default: return 0
+        }
+    }
+
+    private var scaleAmount: CGFloat {
+        if mood == .listening {
+            return phase ? 1.08 : 0.95
+        }
+        switch currentVerb {
+        case .playing, .cheering, .celebrating: return phase ? 1.06 : 0.96
+        default: return 1.0
+        }
+    }
+
+    @ViewBuilder
+    private var activityOverlay: some View {
+        switch currentVerb {
+        case .singing:
+            Image(systemName: "music.note")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundColor(FablePalette.blue)
+                .offset(x: 46, y: phase ? -44 : -28)
+        case .loving:
+            Image(systemName: "heart.fill")
+                .font(.system(size: 18))
+                .foregroundColor(.pink)
+                .offset(x: 42, y: phase ? -44 : -26)
+        case .drawing:
+            Image(systemName: "pencil.tip")
+                .font(.system(size: 19, weight: .bold))
+                .foregroundColor(.orange)
+                .offset(x: phase ? 44 : 30, y: 26)
+        case .crying:
+            HStack(spacing: 24) {
+                Image(systemName: "drop.fill").font(.system(size: 12)).foregroundColor(.cyan)
+                Image(systemName: "drop.fill").font(.system(size: 12)).foregroundColor(.cyan)
+            }
+            .offset(y: phase ? 16 : 2)
+        case .dreaming:
+            Image(systemName: "zzz")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundColor(.secondary)
+                .offset(x: 42, y: phase ? -42 : -28)
+        case .firedUp:
+            Image(systemName: "flame.fill")
+                .font(.system(size: 19))
+                .foregroundColor(.orange)
+                .offset(y: phase ? -52 : -42)
+        case .workingOut:
+            Image(systemName: "figure.strengthtraining.traditional")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(FablePalette.blue)
+                .offset(x: 46, y: phase ? -36 : -24)
+        case .reading:
+            Image(systemName: "book.fill")
+                .font(.system(size: 17))
+                .foregroundColor(.teal)
+                .offset(x: 44, y: 24)
+        case .coding:
+            Image(systemName: "laptopcomputer")
+                .font(.system(size: 18))
+                .foregroundColor(.indigo)
+                .offset(x: 46, y: 26)
+        default:
+            Image(systemName: "sparkles")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(.yellow)
+                .offset(x: -44, y: phase ? -40 : -26)
+        }
     }
 }

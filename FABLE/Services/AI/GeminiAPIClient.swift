@@ -40,7 +40,7 @@ final class GeminiAPIClient: AIServiceProtocol {
                 images: images,
                 history: trimmedHistory,
                 systemInstruction: options.systemInstruction,
-                stream: options.preferStreaming
+                stream: options.providerKind == .gemini ? options.preferStreaming : false
             )
         } else {
             bodyData = try buildRequestBody(
@@ -367,7 +367,7 @@ final class GeminiAPIClient: AIServiceProtocol {
 
         onEvent(.waitingForServer)
 
-        if options.preferStreaming {
+        if options.preferStreaming && options.providerKind == .gemini {
             let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse else {
                 throw AIServiceError.malformedResponse

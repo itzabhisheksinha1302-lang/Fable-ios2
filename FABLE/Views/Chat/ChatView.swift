@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Active conversation view with Editorial Serif / SF Pro AI responses,
 /// Markdown tables, stacked info cards, source pills, virtual graphs,
@@ -217,7 +218,7 @@ struct ChatView: View {
                 }
                 .onChange(of: viewModel.currentConversationMessages.count) { newCount in
                     guard newCount > 0 else { return }
-                    withAnimation(.easeOut(duration: 0.22)) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
                     }
                 }

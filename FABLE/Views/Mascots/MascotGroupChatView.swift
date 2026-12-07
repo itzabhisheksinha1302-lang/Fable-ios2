@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MascotGroupChatView: View {
     let groupId: UUID
@@ -8,6 +9,7 @@ struct MascotGroupChatView: View {
     @EnvironmentObject private var router: AppRouter
 
     @State private var draft = ""
+    @State private var showingGroupCall = false
     @FocusState private var inputFocused: Bool
 
     private var group: MascotGroup? {
@@ -49,7 +51,21 @@ struct MascotGroupChatView: View {
 
                 Spacer()
 
-                Menu {
+                HStack(spacing: 8) {
+                    Button {
+                        FableHaptics.light()
+                        showingGroupCall = true
+                    } label: {
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .frame(width: 38, height: 38)
+                            .fableGlassCircle()
+                    }
+                    .buttonStyle(FablePressStyle())
+                    .accessibilityLabel("Start group call or conference")
+
+                    Menu {
                     Button {
                         FableHaptics.light()
                         mascotStore.triggerBoredGroupPing(
@@ -77,9 +93,10 @@ struct MascotGroupChatView: View {
                         .frame(width: 38, height: 38)
                         .fableGlassCircle()
                 }
-                .buttonStyle(FablePressStyle())
-                .disabled(mascotStore.isSending)
-                .accessibilityLabel("Run mascot teamwork round")
+                    .buttonStyle(FablePressStyle())
+                    .disabled(mascotStore.isSending)
+                    .accessibilityLabel("Run mascot teamwork round")
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -88,9 +105,11 @@ struct MascotGroupChatView: View {
             if let group, group.messages.isEmpty {
                 VStack(spacing: 16) {
                     Spacer()
-                    HStack(spacing: 10) {
-                        ForEach(group.members.prefix(4)) { member in
-                            MascotCharacterView(mascot: member, verb: .cheering, size: 64, animated: true)
+                    HStack(spacing: -22) {
+                        ForEach(Array(group.members.prefix(5).enumerated()), id: \.element.id) { idx, member in
+                            MascotCharacterView(mascot: member, verb: .cheering, size: 96, animated: true, prefer3D: false)
+                                .offset(y: idx % 2 == 0 ? 0 : -6)
+                                .zIndex(Double(5 - idx))
                         }
                     }
                     Text("\(group.name) is ready!")
@@ -103,6 +122,23 @@ struct MascotGroupChatView: View {
                     Spacer()
                 }
             } else if let group {
+                HStack(spacing: -16) {
+                    ForEach(Array(group.members.prefix(5).enumerated()), id: \.element.id) { idx, member in
+                        MascotCharacterView(
+                            mascot: member,
+                            verb: mascotStore.isSending ? .cheering : .playing,
+                            size: 46,
+                            animated: true
+                        )
+                        .offset(y: idx % 2 == 0 ? 0 : -3)
+                        .zIndex(Double(5 - idx))
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .fableGlassCapsule()
+                .padding(.bottom, 4)
+
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
                         LazyVStack(spacing: 12) {
@@ -134,6 +170,11 @@ struct MascotGroupChatView: View {
                     }
                 }
             }
+        }
+        .fullScreenCover(isPresented: $showingGroupCall) {
+            MascotCallView(initialMascots: group?.members ?? [])
+                .environmentObject(container)
+                .environmentObject(mascotStore)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 8) {

@@ -129,7 +129,9 @@ struct ComposerView: View {
     private func dismissKeyboardAndSend() {
         FableHaptics.light()
         isInputFocused = false
-        onSend()
+        DispatchQueue.main.async {
+            onSend()
+        }
     }
 
     private var pendingAttachmentsStrip: some View {

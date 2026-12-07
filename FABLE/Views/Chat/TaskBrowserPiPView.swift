@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 struct LiveWebView: UIViewRepresentable {
@@ -24,13 +25,14 @@ struct LiveWebView: UIViewRepresentable {
 
 /// Top-right Picture-in-Picture (PiP) live browser preview for Task mode.
 /// Shows a real WKWebView with an animated AI cursor clicking, typing, scrolling,
-/// filling out fields, and pressing buttons while live task execution is active.
+/// plus a "Take Over" button so the user can interactively sign in, solve CAPTCHAs, or checkout.
 struct TaskBrowserPiPView: View {
     let url: URL
     let isActive: Bool
     let onClose: () -> Void
 
     @State private var isExpanded = false
+    @State private var showingTakeOver = false
     @State private var stepIndex = 0
     @State private var clickRipple = false
 
@@ -58,6 +60,17 @@ struct TaskBrowserPiPView: View {
                     .foregroundColor(.primary)
                     .lineLimit(1)
                 Spacer()
+
+                Button {
+                    FableHaptics.light()
+                    showingTakeOver = true
+                } label: {
+                    Image(systemName: "hand.raised.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(FablePalette.blue)
+                }
+                .accessibilityLabel("Take over browser")
+
                 Button {
                     withAnimation(FableMotion.bouncy) {
                         isExpanded.toggle()
@@ -132,6 +145,18 @@ struct TaskBrowserPiPView: View {
         )
         .fableGlass(radius: 20)
         .transition(.scale(scale: 0.85, anchor: .topTrailing).combined(with: .opacity))
+        .sheet(isPresented: $showingTakeOver) {
+            NavigationView {
+                LiveWebView(url: url)
+                    .navigationTitle(url.host ?? "Take Over Browser")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingTakeOver = false }
+                        }
+                    }
+            }
+        }
         .onReceive(cursorTimer) { _ in
             guard isActive else { return }
             withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
