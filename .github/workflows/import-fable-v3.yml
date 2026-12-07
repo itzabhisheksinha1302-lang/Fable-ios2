@@ -294,6 +294,23 @@ jobs:
       - name: Run backend test suite
         run: python3 -m unittest discover -s backend -p "test_*.py" -v
 
+      - name: Fix optional mascot image API key
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path("FABLE/Models/Mascot.swift")
+          source = p.read_text()
+          old = "prompt: imgPrompt,\\n                        apiKey: settingsStore.geminiAPIKey,"
+          new = "prompt: imgPrompt,\\n                        apiKey: settingsStore.geminiAPIKey ?? \"\","
+          if old in source:
+              source = source.replace(old, new, 1)
+              p.write_text(source)
+              print("Fixed optional API key in mascot image generation")
+          elif new in source:
+              print("Mascot image API key fix already present")
+          else:
+              raise SystemExit("Expected mascot image API key call not found; refusing unsafe patch")
+
       - name: Commit imported source tree
         id: commit
         shell: bash
