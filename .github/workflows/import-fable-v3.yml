@@ -30,9 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m pip install --user gdown
-          export PATH="$HOME/.local/bin:$PATH"
-          gdown "https://drive.google.com/uc?id=12REOwsPlYqlm-Z1HMht_2NYaojp7sTJz" -O "$RUNNER_TEMP/Fable-latest.zip"
+          curl -fL --retry 3 "https://d2ol7oe51mr4n9.cloudfront.net/user_3LrbVCD5WfrwM28u2PCAYsm31yS/2253206c-5163-4263-8a83-81a8882fcd56.zip" -o "$RUNNER_TEMP/Fable-latest.zip"
           test -s "$RUNNER_TEMP/Fable-latest.zip"
           unzip -t "$RUNNER_TEMP/Fable-latest.zip"
           mkdir -p "$RUNNER_TEMP/fable-extract"
