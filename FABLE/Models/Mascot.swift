@@ -504,7 +504,7 @@ final class MascotChatStore: ObservableObject {
             AIHistoryMessage(role: $0.isUser ? "user" : "assistant", content: $0.text)
         }
         let options = AIRequestOptions(
-            apiKey: settingsStore.geminiAPIKey,
+            apiKey: settingsStore.geminiAPIKey ?? "",
             providerKind: settingsStore.settings.providerKind,
             customBaseURL: settingsStore.settings.customBaseURL,
             enableGoogleSearch: true,
@@ -531,7 +531,7 @@ final class MascotChatStore: ObservableObject {
                 if let imgPrompt = imgParsed.imagePrompt, self.customization(for: mascot).imageGenEnabled {
                     if let imgData = try? await aiService.generateImage(
                         prompt: imgPrompt,
-                        apiKey: settingsStore.geminiAPIKey,
+                        apiKey: settingsStore.geminiAPIKey ?? "",
                         providerKind: settingsStore.settings.providerKind,
                         timeoutSeconds: 45
                     ) {
@@ -633,7 +633,7 @@ final class MascotChatStore: ObservableObject {
                 let teamNames = members.map(\.name).joined(separator: ", ")
                 let sys = "\(mascot.personaPrompt)\nYou are in a group chat with [\(teamNames)] and the User. Collaborate as a team, build on what teammates just said, and reply concisely in 1-3 sentences."
                 let options = AIRequestOptions(
-                    apiKey: settingsStore.geminiAPIKey,
+                    apiKey: settingsStore.geminiAPIKey ?? "",
                     providerKind: settingsStore.settings.providerKind,
                     customBaseURL: settingsStore.settings.customBaseURL,
                     enableGoogleSearch: true,
@@ -907,7 +907,7 @@ final class MascotChatStore: ObservableObject {
             let boredLine: String
             if settingsStore.hasAPIKeyConfigured {
                 let opts = AIRequestOptions(
-                    apiKey: settingsStore.geminiAPIKey,
+                    apiKey: settingsStore.geminiAPIKey ?? "",
                     providerKind: settingsStore.settings.providerKind,
                     customBaseURL: settingsStore.settings.customBaseURL,
                     enableGoogleSearch: false,
@@ -933,7 +933,7 @@ final class MascotChatStore: ObservableObject {
             for friend in cheerers {
                 if settingsStore.hasAPIKeyConfigured {
                     let opts = AIRequestOptions(
-                        apiKey: settingsStore.geminiAPIKey,
+                        apiKey: settingsStore.geminiAPIKey ?? "",
                         providerKind: settingsStore.settings.providerKind,
                         customBaseURL: settingsStore.settings.customBaseURL,
                         enableGoogleSearch: false,
