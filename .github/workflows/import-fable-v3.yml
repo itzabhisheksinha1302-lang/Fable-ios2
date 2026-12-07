@@ -299,17 +299,17 @@ jobs:
         run: |
           from pathlib import Path
           p = Path("FABLE/Models/Mascot.swift")
-          lines = p.read_text().splitlines()
-          matches = [i for i, line in enumerate(lines) if line.strip() == "apiKey: settingsStore.geminiAPIKey,"]
-          if matches:
-              i = matches[0]
-              lines[i] = lines[i].replace("settingsStore.geminiAPIKey,", 'settingsStore.geminiAPIKey ?? "",')
-              p.write_text("\n".join(lines) + "\n")
-              print("Fixed optional API key in mascot image generation")
-          elif any('apiKey: settingsStore.geminiAPIKey ?? ""' in line for line in lines):
+          source = p.read_text()
+          old = "apiKey: settingsStore.geminiAPIKey,"
+          new = 'apiKey: settingsStore.geminiAPIKey ?? "",'
+          count = source.count(old)
+          if count:
+              p.write_text(source.replace(old, new))
+              print(f"Fixed {count} optional API key call(s) in Mascot.swift")
+          elif new in source:
               print("Mascot image API key fix already present")
           else:
-              raise SystemExit("Expected mascot image API key line not found")
+              raise SystemExit("Expected mascot API key call not found")
 
       - name: Commit imported source tree
         id: commit
